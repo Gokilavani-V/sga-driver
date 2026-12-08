@@ -142,6 +142,10 @@ const SIDES = [['front','Front'],['back','Back'],['left','Left side'],['right','
 const CHECK = ['Keys','RC copy','Insurance copy','Service book','Tool kit & jack','Fuel level checked'];
 const EXP_TYPES = ['Bus','Auto / Taxi','Fuel','Toll','Parking','Food','Other'];
 const ROLE_NAME = { admin:'Admin', driver:'Driver', branch:'Branch' };
+const TA_STEP = { assigned:'புது வேலை', started:'Pickup-க்கு போறீங்க', picked:'வண்டி எடுத்தாச்சு – Drop-க்கு போறீங்க', delivered:'ஒப்படைச்சாச்சு', cancelled:'ரத்து' };
+const TA_SIDE = { front:'முன் பக்கம்', back:'பின் பக்கம்', left:'இடது பக்கம்', right:'வலது பக்கம்' };
+const TA_CHECK = { 'Keys':'சாவி (Keys)', 'RC copy':'RC copy', 'Insurance copy':'Insurance copy', 'Service book':'Service book', 'Tool kit & jack':'Tool kit & jack', 'Fuel level checked':'Fuel அளவு பார்த்தாச்சு' };
+const TA_EXP = { pending:'காத்திருக்கு', approved:'அனுமதி ✓', rejected:'நிராகரிப்பு' };
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -167,11 +171,11 @@ const distM = (a, b) => { const R = 6371000, r = x => x*Math.PI/180, dLa = r(b.l
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
 function clearSubs(){ S.unsubs.forEach(u => { try{u()}catch(e){} }); S.unsubs = []; stopWatch(); }
 function friendly(e){ const c = e && e.code || '';
-  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'Wrong mobile number or password.';
+  if (c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found')) return 'Wrong mobile number or password. (Mobile number அல்லது password தப்பு)';
   if (c.includes('email-already-in-use')) return 'This mobile number already has a login.';
   if (c.includes('weak-password')) return 'Password must be at least 6 characters.';
   if (c.includes('permission-denied')) return 'Not allowed. Check your login, or ask admin to update the Firebase rules.';
-  if (c.includes('network') || c.includes('unavailable')) return 'No internet. Please try again.';
+  if (c.includes('network') || c.includes('unavailable')) return 'No internet. Please try again. (Internet இல்ல – மறுபடி முயற்சி பண்ணுங்க)';
   return (e && e.message) || 'Something went wrong.'; }
 function getPos(){ return new Promise(r => { if (!navigator.geolocation) return r(null);
   navigator.geolocation.getCurrentPosition(p => r({lat:+p.coords.latitude.toFixed(6), lng:+p.coords.longitude.toFixed(6), acc:Math.round(p.coords.accuracy)}),
@@ -213,12 +217,12 @@ async function boot(u){
 async function renderLogin(msg=''){
   let setupDone = true;
   try { setupDone = (await getDoc(doc(db,'meta','setup'))).exists(); } catch(e) {}
-  root.innerHTML = `<div class="login"><h1>SGA Driver App</h1><p class="sub">${setupDone ? 'Login with your mobile number' : 'First-time setup: create the admin login'}</p>
+  root.innerHTML = `<div class="login"><h1>SGA Driver App</h1><p class="sub">${setupDone ? 'Login with your mobile number<br>உங்க mobile number வச்சு login பண்ணுங்க' : 'First-time setup: create the admin login'}</p>
    ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
    <form id="lf" class="card">
      ${setupDone ? '' : `<label for="ln">Admin name</label><input id="ln" required autocomplete="name">`}
-     <label for="lp">Mobile number</label><input id="lp" type="tel" inputmode="numeric" required placeholder="10-digit mobile">
-     <label for="lw">Password</label><input id="lw" type="password" required minlength="6" autocomplete="current-password">
+     <label for="lp">Mobile number (மொபைல் எண்)</label><input id="lp" type="tel" inputmode="numeric" required placeholder="10-digit mobile">
+     <label for="lw">Password (கடவுச்சொல்)</label><input id="lw" type="password" required minlength="6" autocomplete="current-password">
      <button class="btn big" id="lb">${setupDone ? 'Login' : 'Create admin'}</button>
    </form></div>`;
   $('#lf').onsubmit = async ev => { ev.preventDefault(); const btn = $('#lb'); busy(btn, true, 'Please wait…');
@@ -244,18 +248,19 @@ function bindLogout(){ $('#lo').onclick = async () => { clearSubs(); await signO
 
 /* ======================= SHARED JOB CARD ======================= */
 function jobCard(j, mode){
-  const late = isLate(j), due = toDate(j.dueAt);
-  const steps = [['Assigned', j.assignedAt, null], ['Trip started', j.startedAt, j.startLoc], ['Vehicle picked up', j.pickedAt, j.pickLoc], ['Delivered', j.deliveredAt, j.dropLoc]];
+  const late = isLate(j), due = toDate(j.dueAt), ta = mode === 'driver';
+  const steps = ta ? [['வேலை கொடுத்தது', j.assignedAt, null], ['பயணம் ஆரம்பம்', j.startedAt, j.startLoc], ['வண்டி எடுத்தாச்சு', j.pickedAt, j.pickLoc], ['ஒப்படைச்சாச்சு', j.deliveredAt, j.dropLoc]]
+    : [['Assigned', j.assignedAt, null], ['Trip started', j.startedAt, j.startLoc], ['Vehicle picked up', j.pickedAt, j.pickLoc], ['Delivered', j.deliveredAt, j.dropLoc]];
   const doneIdx = {assigned:0, started:1, picked:2, delivered:3}[j.status] ?? -1;
   const drv = userById(j.driverId);
   const chk = j.checklist ? CHECK.filter(c => j.checklist[c]) : [];
   return `<div class="card"><div class="row"><b>${esc(j.vehicleNo)} ${esc(j.model||'')}</b>
-     <span>${late ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></span></div>
+     <span>${late ? `<span class="badge b-late">${ta ? 'தாமதம்' : 'LATE'}</span> ` : ''}<span class="badge b-${j.status}">${(ta ? TA_STEP[j.status] : STEP[j.status])||esc(j.status)}</span></span></div>
    <div class="muted">${esc(j.type)} · ${esc(j.day)}${j.requestedByName ? ' · Requested by ' + esc(j.requestedByName) : ''}</div>
-   ${due ? `<div class="${late ? 'late-txt' : ''}" style="font-size:14px">⏰ Deliver by ${fmtDT(j.dueAt)}</div>` : ''}
-   <div style="margin-top:4px"><b>From:</b> ${esc(j.from)}<br><b>To:</b> ${esc(j.to)}</div>
+   ${due ? `<div class="${late ? 'late-txt' : ''}" style="font-size:14px">⏰ ${ta ? 'இந்த நேரத்துக்குள் கொடுக்கணும்:' : 'Deliver by'} ${fmtDT(j.dueAt)}</div>` : ''}
+   <div style="margin-top:4px"><b>${ta ? 'எடுக்க வேண்டிய இடம்:' : 'From:'}</b> ${esc(j.from)}<br><b>${ta ? 'கொடுக்க வேண்டிய இடம்:' : 'To:'}</b> ${esc(j.to)}</div>
    ${j.customer || j.custPhone ? `<div><b>Customer:</b> ${esc(j.customer)} ${j.custPhone ? `<a href="tel:${esc(j.custPhone)}">${esc(j.custPhone)}</a>` : ''}</div>` : ''}
-   ${j.notes ? `<div class="muted">Note: ${esc(j.notes)}</div>` : ''}
+   ${j.notes ? `<div class="muted">${ta ? 'குறிப்பு' : 'Note'}: ${esc(j.notes)}</div>` : ''}
    ${mode !== 'driver' ? `<div><b>Driver:</b> ${j.driverId ? esc(j.driverName) + (drv && mode === 'branch' ? ` · <a href="tel:${esc(drv.phone)}">${esc(drv.phone)}</a>` : '') : '<span class="muted">Not assigned yet</span>'}</div>` : ''}
    ${j.pickKm != null ? `<div class="muted">Car KM: ${esc(j.pickKm)}${j.dropKm != null ? ` → ${esc(j.dropKm)} (${j.dropKm - j.pickKm} km)` : ''}</div>` : ''}
    ${j.status !== 'requested' && j.status !== 'cancelled' ? `<ul class="steps">${steps.map(([t, ts, loc], i) => `<li class="${i <= doneIdx ? 'done' : ''}">${t}${ts ? ' – ' + fmtDT(ts) : ''}${loc && loc.lat && mode === 'admin' ? ` · <a href="${mapLink(loc)}" target="_blank" rel="noopener">map</a>` : ''}</li>`).join('')}</ul>` : ''}
@@ -642,25 +647,25 @@ function renderBranch(){ const el = $('#bList'); if (!el) return;
 /* ======================= DRIVER ======================= */
 function startDriver(){
   root.innerHTML = header() + `
-  <nav class="tabs"><button data-d="jobs" class="on">My jobs</button><button data-d="exp">My expenses</button></nav>
+  <nav class="tabs"><button data-d="jobs" class="on">என் வேலைகள்</button><button data-d="exp">என் செலவுகள்</button></nav>
   <main>
     <div id="dToday"></div>
-    <section class="tab on" id="d-jobs"><div id="dJobs"></div><h3 class="sec">Completed today</h3><div id="dDone"></div>
-      <details class="card"><summary>Keep live location ON (Google Maps)</summary><ol class="howto">
-        <li>Google Maps → your photo → <b>Location sharing</b> → sharing with the SGA tracking Gmail must be ON (<b>Until you turn this off</b>).</li>
-        <li>Battery saver OFF. Settings → Apps → Google Maps → Battery → <b>Unrestricted</b>.</li></ol></details></section>
+    <section class="tab on" id="d-jobs"><div id="dJobs"></div><h3 class="sec">இன்னைக்கு முடிஞ்ச வேலைகள்</h3><div id="dDone"></div>
+      <details class="card"><summary>Google Maps location ON-ஆ வைங்க</summary><ol class="howto">
+        <li>Google Maps → உங்க photo → <b>Location sharing</b> → SGA Gmail-க்கு share <b>ON</b>-ஆ இருக்கணும் (<b>Until you turn this off</b>).</li>
+        <li><b>Battery saver OFF</b> பண்ணுங்க. Mobile data, Location எப்போதும் ON.</li></ol></details></section>
     <section class="tab" id="d-exp">
-      <div class="card"><h3>Add expense (bus, auto, fuel, toll…)</h3>
+      <div class="card"><h3>செலவு சேர்க்க (Bus, Auto, Fuel, Toll…)</h3>
         <div class="grid2">
-          <div><label for="xDate">Date</label><input id="xDate" type="date" value="${today()}" max="${today()}"></div>
-          <div><label for="xType">Type</label><select id="xType">${EXP_TYPES.map(t=>`<option>${t}</option>`).join('')}</select></div>
-          <div><label for="xAmt">Amount (₹)</label><input id="xAmt" type="number" inputmode="decimal" min="1" placeholder="e.g. 45"></div>
-          <div><label for="xJob">For which vehicle? (optional)</label><select id="xJob"></select></div>
+          <div><label for="xDate">தேதி (Date)</label><input id="xDate" type="date" value="${today()}" max="${today()}"></div>
+          <div><label for="xType">என்ன செலவு</label><select id="xType">${EXP_TYPES.map(t=>`<option>${t}</option>`).join('')}</select></div>
+          <div><label for="xAmt">தொகை ₹ (Amount)</label><input id="xAmt" type="number" inputmode="decimal" min="1" placeholder="உதா: 45"></div>
+          <div><label for="xJob">எந்த வண்டிக்கு? (இருந்தா)</label><select id="xJob"></select></div>
         </div>
-        <label for="xNote">Note</label><input id="xNote" placeholder="e.g. Bus from Gandhipuram to Peelamedu">
-        <label class="photo-btn" id="xBillLbl">📷 Bill / ticket photo (recommended)<input type="file" accept="image/*" capture="environment" id="xBill"></label>
-        <div id="xBillPrev"></div><div id="xMsg"></div><button class="btn big" id="xBtn">Save expense</button></div>
-      <h3 class="sec">This month</h3><div id="xList"></div></section>
+        <label for="xNote">குறிப்பு (Note)</label><input id="xNote" placeholder="உதா: Gandhipuram to Peelamedu bus">
+        <label class="photo-btn" id="xBillLbl">📷 Bill / ticket photo எடுங்க<input type="file" accept="image/*" capture="environment" id="xBill"></label>
+        <div id="xBillPrev"></div><div id="xMsg"></div><button class="btn big" id="xBtn">செலவு சேமி (Save)</button></div>
+      <h3 class="sec">இந்த மாசம்</h3><div id="xList"></div></section>
   </main>`;
   bindLogout();
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -671,7 +676,7 @@ function startDriver(){
   dj.addEventListener('input', e => { const t = e.target, id = t.dataset.id; if (!id) return;
     if (t.dataset.f === 'km') S.kms[id] = t.value; if (t.dataset.f === 'rcv') S.rcv[id] = t.value; if (t.dataset.f === 'fbk') S.fbk[id] = t.value; });
   $('#xBill').onchange = e => { const f = e.target.files[0]; if (!f) return; if (S.bill) URL.revokeObjectURL(S.bill.url); S.bill = { file:f, url:URL.createObjectURL(f) };
-    $('#xBillPrev').innerHTML = `<img class="preview" src="${S.bill.url}" alt="Bill photo">`; $('#xBillLbl').firstChild.textContent = '📷 Bill photo ready ✓ – tap to retake'; };
+    $('#xBillPrev').innerHTML = `<img class="preview" src="${S.bill.url}" alt="Bill photo">`; $('#xBillLbl').firstChild.textContent = '📷 Bill photo ரெடி ✓ (மாத்த தொடுங்க)'; };
   $('#xBtn').onclick = saveExpense;
   const uid = S.me.id;
   S.unsubs.push(onSnapshot(doc(db,'attendance', uid + '_' + today()), s => { S.myAtt = s.exists() ? s.data() : null; renderToday(); renderMyJobs(); }, e => console.error(e)));
@@ -684,55 +689,55 @@ function startDriver(){
 }
 function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
   if (!a) { stopWatch();
-    el.innerHTML = `<div class="card"><div class="big-status">Good day, ${esc(S.me.name)} 👋</div><p class="muted">Check in when you start work (office or first job). Allow location when asked.</p>
-      <div id="inMsg"></div><button class="btn big green" id="inBtn">Check in</button></div>`;
+    el.innerHTML = `<div class="card"><div class="big-status">வணக்கம், ${esc(S.me.name)} 👋</div><p class="muted">வேலை ஆரம்பிக்கும்போது <b>Check in</b> அழுத்துங்க. Location கேட்டா <b>Allow</b> குடுங்க.</p>
+      <div id="inMsg"></div><button class="btn big green" id="inBtn">✅ Check in (வேலை ஆரம்பம்)</button></div>`;
     $('#inBtn').onclick = checkIn; return; }
   if (a.status === 'in') { startWatch();
-    el.innerHTML = `<div class="card"><div class="row"><div class="big-status" style="color:var(--green)">On duty</div><span class="muted">Checked in at ${fmtTime(a.inAt)}</span></div>
-      <div class="loc-line muted" id="locLine">${S.lastPos ? '📍 Location sent ' + ago(S.lastPos.at) : '📍 Sharing location while this app is open'}</div>
-      <details style="margin-top:10px"><summary style="font-size:14px">Check out (end of day)</summary>
-        <div id="outMsg"></div><button class="btn big red" id="outBtn">Check out</button></details></div>`;
+    el.innerHTML = `<div class="card"><div class="row"><div class="big-status" style="color:var(--green)">டியூட்டியில் இருக்கீங்க</div><span class="muted">Check in: ${fmtTime(a.inAt)}</span></div>
+      <div class="loc-line muted" id="locLine">${S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்'}</div>
+      <details style="margin-top:10px"><summary style="font-size:14px">Check out (வேலை முடிஞ்சதும்)</summary>
+        <div id="outMsg"></div><button class="btn big red" id="outBtn">Check out (வேலை முடிவு)</button></details></div>`;
     $('#outBtn').onclick = checkOut; return; }
   stopWatch();
-  el.innerHTML = `<div class="card"><div class="big-status">Checked out ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
-async function checkIn(){ const btn = $('#inBtn'); busy(btn, true, 'Getting location…'); const pos = await getPos();
-  if (!pos) $('#inMsg').innerHTML = '<div class="warn">Location is off or blocked. Please allow location for this site.</div>';
+  el.innerHTML = `<div class="card"><div class="big-status">இன்னைக்கு வேலை முடிஞ்சது ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
+async function checkIn(){ const btn = $('#inBtn'); busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
+  if (!pos) $('#inMsg').innerHTML = '<div class="warn">Location OFF-ஆ இருக்கு அல்லது block ஆகியிருக்கு. Phone Location ON பண்ணி, இந்த site-க்கு Allow குடுங்க.</div>';
   try { await setDoc(doc(db,'attendance', S.me.id + '_' + today()), { driverId:S.me.id, name:S.me.name, date:today(), status:'in', inAt:serverTimestamp(), inLoc:pos });
     if (pos) sendLoc(pos, true, true);
   } catch(e) { $('#inMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
 async function checkOut(){ const btn = $('#outBtn');
-  if (S.myActive.some(j => j.status !== 'assigned') && !confirm('You still have a job in progress. Check out anyway?')) return;
-  busy(btn, true, 'Getting location…'); const pos = await getPos();
+  if (S.myActive.some(j => j.status !== 'assigned') && !confirm('ஒரு வேலை இன்னும் முடியல. Check out பண்ணணுமா?')) return;
+  busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
   try { await updateDoc(doc(db,'attendance', S.me.id + '_' + today()), { status:'out', outAt:serverTimestamp(), outLoc:pos }); }
   catch(e) { $('#outMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
 
 function sideSlots(j){ const fs = S.files[j.id] || {};
   return `<div class="sides">${SIDES.map(([k,t]) => { const f = fs[k];
-    return `<label class="side ${f ? 'ok' : ''}">${f ? `<img src="${f.url}" alt="${t} photo">` : '<span>📷</span>'}<b>${t}</b><input type="file" accept="image/*" capture="environment" data-id="${j.id}" data-side="${k}"></label>`; }).join('')}</div>`; }
+    return `<label class="side ${f ? 'ok' : ''}">${f ? `<img src="${f.url}" alt="${t} photo">` : '<span>📷</span>'}<b>${TA_SIDE[k]}</b><input type="file" accept="image/*" capture="environment" data-id="${j.id}" data-side="${k}"></label>`; }).join('')}</div>`; }
 function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty = S.myAtt && S.myAtt.status === 'in';
   el.innerHTML = S.myActive.length ? S.myActive.map(j => { let act = '';
-    const wa = j.custPhone && CUSTOMER_TYPES.includes(j.type) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, S.me.name, S.me.phone))}" target="_blank" rel="noopener">WhatsApp customer</a>` : '';
-    if (!onDuty) act = '<div class="warn" style="margin-top:10px">Check in first to start this job.</div>';
-    else if (j.status === 'assigned') act = `<div class="acts">${wa}</div><button class="btn big blue" data-act="started" data-id="${j.id}">▶ Start trip</button>`;
-    else if (j.status === 'started') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.from)}" target="_blank" rel="noopener">Navigate to pickup</a>${wa}</div>
-       <div class="box"><b>Photos at pickup (all 4 sides)</b><div class="muted">Shows any scratch or dent before you drive.</div>${sideSlots(j)}
-       <label for="km-${j.id}">Car KM reading (optional)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}"></div>
-       <div id="m-${j.id}"></div><button class="btn big purple" data-act="picked" data-id="${j.id}">✓ Vehicle picked up</button>`;
+    const wa = j.custPhone && CUSTOMER_TYPES.includes(j.type) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, S.me.name, S.me.phone))}" target="_blank" rel="noopener">WhatsApp customer-க்கு</a>` : '';
+    if (!onDuty) act = '<div class="warn" style="margin-top:10px">முதல்ல மேல <b>Check in</b> பண்ணுங்க.</div>';
+    else if (j.status === 'assigned') act = `<div class="acts">${wa}</div><button class="btn big blue" data-act="started" data-id="${j.id}">▶ பயணம் ஆரம்பி (Start)</button>`;
+    else if (j.status === 'started') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.from)}" target="_blank" rel="noopener">🗺️ Pickup இடத்துக்கு வழி</a>${wa}</div>
+       <div class="box"><b>Pickup-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">கீறல், அடி ஏற்கனவே இருந்தா இது நிரூபிக்கும்.</div>${sideSlots(j)}
+       <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}"></div>
+       <div id="m-${j.id}"></div><button class="btn big purple" data-act="picked" data-id="${j.id}">✓ வண்டி எடுத்தாச்சு</button>`;
     else if (j.status === 'picked') { const ck = S.chk[j.id] || {}, r = S.rate[j.id] || 0, cust = CUSTOMER_TYPES.includes(j.type);
-      act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.to)}" target="_blank" rel="noopener">Navigate to drop</a>${wa}</div>
-       <div class="box"><b>Photos at drop (all 4 sides)</b>${sideSlots(j)}
-       <label for="km-${j.id}">Car KM reading (optional)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}" placeholder="${j.pickKm != null ? 'Pickup was ' + esc(j.pickKm) : ''}"></div>
-       <div class="box"><b>Handover checklist</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>
-       <div class="box"><label for="rcv-${j.id}">Received by (name) *</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || (cust ? j.customer || '' : ''))}">
-         <label>Signature *</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
-         <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">Clear signature</button></div>
-         ${cust ? `<label>Customer rating</label><div class="stars">${[1,2,3,4,5].map(n => `<button type="button" class="${n <= r ? 'on' : ''}" data-act="rate" data-id="${j.id}" data-n="${n}" aria-label="${n} star">★</button>`).join('')}</div>
-         <label for="fbk-${j.id}">Customer comment (optional)</label><input id="fbk-${j.id}" data-id="${j.id}" data-f="fbk" value="${esc(S.fbk[j.id]||'')}">` : ''}</div>
-       <div id="m-${j.id}"></div><button class="btn big green" data-act="delivered" data-id="${j.id}">✓ Delivered</button>`; }
+      act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.to)}" target="_blank" rel="noopener">🗺️ Drop இடத்துக்கு வழி</a>${wa}</div>
+       <div class="box"><b>Drop-ல வண்டியை 4 பக்கமும் photo எடுங்க</b>${sideSlots(j)}
+       <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}" placeholder="${j.pickKm != null ? 'Pickup-ல ' + esc(j.pickKm) : ''}"></div>
+       <div class="box"><b>ஒப்படைச்சதை tick பண்ணுங்க</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(TA_CHECK[c] || c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>
+       <div class="box"><label for="rcv-${j.id}">வாங்கியவர் பெயர் *</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || (cust ? j.customer || '' : ''))}">
+         <label>வாங்கியவர் கையெழுத்து * (விரலால் கீழே போடச் சொல்லுங்க)</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
+         <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">கையெழுத்து அழி</button></div>
+         ${cust ? `<label>Customer மதிப்பீடு (நட்சத்திரம் தொடுங்க)</label><div class="stars">${[1,2,3,4,5].map(n => `<button type="button" class="${n <= r ? 'on' : ''}" data-act="rate" data-id="${j.id}" data-n="${n}" aria-label="${n} star">★</button>`).join('')}</div>
+         <label for="fbk-${j.id}">Customer கருத்து (இருந்தா)</label><input id="fbk-${j.id}" data-id="${j.id}" data-f="fbk" value="${esc(S.fbk[j.id]||'')}">` : ''}</div>
+       <div id="m-${j.id}"></div><button class="btn big green" data-act="delivered" data-id="${j.id}">✓ ஒப்படைச்சாச்சு (Delivered)</button>`; }
     return jobCard(j, 'driver').replace(/<\/div>$/, act + '</div>'); }).join('')
-    : '<div class="card muted">No jobs right now. New jobs appear here automatically.</div>';
+    : '<div class="card muted">இப்போ வேலை இல்ல. புது வேலை வந்தா இங்க தானா தெரியும்.</div>';
   el.querySelectorAll('canvas.sig').forEach(initSig);
-  const dn = $('#dDone'); if (dn) dn.innerHTML = S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">Delivered ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.from)} → ${esc(j.to)} ${j.rating ? '<span class="starline">' + stars(j.rating) + '</span>' : ''}</div></div>`).join('') : '<p class="muted" style="margin:0 2px">None yet.</p>'; }
+  const dn = $('#dDone'); if (dn) dn.innerHTML = S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.from)} → ${esc(j.to)} ${j.rating ? '<span class="starline">' + stars(j.rating) + '</span>' : ''}</div></div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>'; }
 function initSig(cv){ const id = cv.dataset.id, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w*dpr; cv.height = h*dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#fff'; c.fillRect(0,0,w,h);
   c.lineWidth = 2.5; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#111';
@@ -749,20 +754,20 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
   if (act === 'rate') { S.rate[j.id] = +b.dataset.n; return renderMyJobs(); }
   if (act === 'sigclear') { delete S.sig[j.id]; return renderMyJobs(); }
   const fs = S.files[j.id] || {}, missing = [];
-  if (act !== 'started') SIDES.forEach(([k,t]) => { if (!fs[k]) missing.push(t + ' photo'); });
-  if (act === 'delivered') { if (!(S.chk[j.id] || {}).Keys) missing.push('tick Keys'); if (!(S.rcv[j.id] || (CUSTOMER_TYPES.includes(j.type) ? j.customer : '') || '').trim()) missing.push('receiver name'); if (!S.sig[j.id]) missing.push('signature'); }
-  if (missing.length) { if (msg) msg.innerHTML = `<div class="err">Please add: ${esc(missing.join(', '))}</div>`; return; }
-  busy(b, true, 'Getting location…');
+  if (act !== 'started') SIDES.forEach(([k]) => { if (!fs[k]) missing.push(TA_SIDE[k] + ' photo'); });
+  if (act === 'delivered') { if (!(S.chk[j.id] || {}).Keys) missing.push('சாவி tick'); if (!(S.rcv[j.id] || (CUSTOMER_TYPES.includes(j.type) ? j.customer : '') || '').trim()) missing.push('வாங்கியவர் பெயர்'); if (!S.sig[j.id]) missing.push('கையெழுத்து'); }
+  if (missing.length) { if (msg) msg.innerHTML = `<div class="err">இது இன்னும் வேணும்: ${esc(missing.join(', '))}</div>`; return; }
+  busy(b, true, 'Location எடுக்குது…');
   try {
     const pos = await getPos(); const upd = { status: act };
     if (act === 'started') { upd.startedAt = serverTimestamp(); upd.startLoc = pos; }
     else { const pre = act === 'picked' ? 'pickup' : 'drop'; let n = 0;
-      for (const [k] of SIDES) { n++; b.textContent = `Uploading photo ${n}/4…`; const data = await compress(fs[k].file);
+      for (const [k] of SIDES) { n++; b.textContent = `Photo அனுப்புது ${n}/4…`; const data = await compress(fs[k].file);
         await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step:`${pre}-${k}`, data, at:serverTimestamp(), loc:pos }); }
       const kmv = S.kms[j.id] !== undefined && S.kms[j.id] !== '' ? Number(S.kms[j.id]) : null;
       if (act === 'picked') { upd.pickedAt = serverTimestamp(); upd.pickLoc = pos; upd.pickPhoto = true; if (kmv != null) upd.pickKm = kmv; }
-      else { if (kmv != null && j.pickKm != null && kmv < j.pickKm) throw new Error('Drop KM cannot be less than pickup KM (' + j.pickKm + ').');
-        b.textContent = 'Saving signature…';
+      else { if (kmv != null && j.pickKm != null && kmv < j.pickKm) throw new Error('Drop KM, pickup KM (' + j.pickKm + ')-ஐ விட குறைவா இருக்கக்கூடாது.');
+        b.textContent = 'கையெழுத்து அனுப்புது…';
         await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step:'signature', data:S.sig[j.id], at:serverTimestamp(), loc:pos });
         Object.assign(upd, { deliveredAt:serverTimestamp(), dropLoc:pos, dropPhoto:true, signature:true, checklist:S.chk[j.id] || {},
           receivedBy:(S.rcv[j.id] || j.customer || '').trim(), rating:S.rate[j.id] || null, feedback:(S.fbk[j.id] || '').trim() });
@@ -775,23 +780,23 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
 
 /* expenses (driver) */
 function fillExpJobs(){ const sel = $('#xJob'); if (!sel) return; const v = sel.value; const js = [...S.myActive, ...S.myToday];
-  sel.innerHTML = '<option value="">— not for a job —</option>' + js.map(j => `<option value="${j.id}">${esc(j.vehicleNo)} (${esc(j.to)})</option>`).join(''); sel.value = v; }
+  sel.innerHTML = '<option value="">— எந்த வண்டியும் இல்ல —</option>' + js.map(j => `<option value="${j.id}">${esc(j.vehicleNo)} (${esc(j.to)})</option>`).join(''); sel.value = v; }
 async function saveExpense(){ const btn = $('#xBtn'), msg = $('#xMsg'), amt = Number($('#xAmt').value), date = $('#xDate').value;
-  if (!amt || amt <= 0) { msg.innerHTML = '<div class="err">Enter the amount.</div>'; return; }
-  if (!date || date > today()) { msg.innerHTML = '<div class="err">Check the date.</div>'; return; }
+  if (!amt || amt <= 0) { msg.innerHTML = '<div class="err">தொகை போடுங்க.</div>'; return; }
+  if (!date || date > today()) { msg.innerHTML = '<div class="err">தேதியை சரி பாருங்க.</div>'; return; }
   const jid = $('#xJob').value, job = [...S.myActive, ...S.myToday].find(j => j.id === jid);
   busy(btn, true);
   try { const ref = await addDoc(collection(db,'expenses'), { driverId:S.me.id, name:S.me.name, date, month:date.slice(0,7), type:$('#xType').value, amount:amt,
       jobId: jid || null, vehicleNo: job ? job.vehicleNo : '', note:$('#xNote').value.trim(), hasBill: !!S.bill, status:'pending', createdAt:serverTimestamp() });
-    if (S.bill) { btn.textContent = 'Uploading bill…'; const data = await compress(S.bill.file, 1000, 0.6);
+    if (S.bill) { btn.textContent = 'Bill அனுப்புது…'; const data = await compress(S.bill.file, 1000, 0.6);
       await addDoc(collection(db,'photos'), { expenseId:ref.id, driverId:S.me.id, step:'bill', data, at:serverTimestamp() }); URL.revokeObjectURL(S.bill.url); S.bill = null; }
-    $('#xAmt').value = ''; $('#xNote').value = ''; $('#xJob').value = ''; $('#xBill').value = ''; $('#xBillPrev').innerHTML = ''; $('#xBillLbl').firstChild.textContent = '📷 Bill / ticket photo (recommended)';
-    msg.innerHTML = '<div class="ok">Saved. Admin will approve it.</div>'; setTimeout(() => msg.innerHTML = '', 4000);
+    $('#xAmt').value = ''; $('#xNote').value = ''; $('#xJob').value = ''; $('#xBill').value = ''; $('#xBillPrev').innerHTML = ''; $('#xBillLbl').firstChild.textContent = '📷 Bill / ticket photo எடுங்க';
+    msg.innerHTML = '<div class="ok">சேமிச்சாச்சு ✓ Admin approve பண்ணுவாங்க.</div>'; setTimeout(() => msg.innerHTML = '', 4000);
   } catch(e) { msg.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   busy(btn, false); }
 function renderMyExp(){ const el = $('#xList'); if (!el) return; const tot = s => S.myExp.filter(x => x.status === s).reduce((a,x) => a + x.amount, 0);
-  el.innerHTML = `<div class="chips"><div class="chip"><b>${rupee(tot('approved'))}</b>Approved</div><div class="chip"><b>${rupee(tot('pending'))}</b>Waiting</div><div class="chip"><b>${rupee(tot('rejected'))}</b>Rejected</div></div>` +
-    (S.myExp.length ? S.myExp.map(x => `<div class="card"><div class="row"><b>${rupee(x.amount)} · ${esc(x.type)}</b><span class="badge b-${x.status}">${esc(x.status)}</span></div><div class="muted">${esc(x.date)}${x.vehicleNo ? ' · ' + esc(x.vehicleNo) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>`).join('') : '<p class="muted">No expenses this month.</p>'); }
+  el.innerHTML = `<div class="chips"><div class="chip"><b>${rupee(tot('approved'))}</b>அனுமதி</div><div class="chip"><b>${rupee(tot('pending'))}</b>காத்திருக்கு</div><div class="chip"><b>${rupee(tot('rejected'))}</b>நிராகரிப்பு</div></div>` +
+    (S.myExp.length ? S.myExp.map(x => `<div class="card"><div class="row"><b>${rupee(x.amount)} · ${esc(x.type)}</b><span class="badge b-${x.status}">${TA_EXP[x.status] || esc(x.status)}</span></div><div class="muted">${esc(x.date)}${x.vehicleNo ? ' · ' + esc(x.vehicleNo) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>`).join('') : '<p class="muted">இந்த மாசம் செலவு இல்ல.</p>'); }
 
 /* live location while app is open and on duty, with idle detection */
 function sendLoc(pos, force, reset){ const now = Date.now();
@@ -807,7 +812,7 @@ function sendLoc(pos, force, reset){ const now = Date.now();
   const lastLoc = { lat:pos.lat, lng:pos.lng, acc:pos.acc, at:serverTimestamp(), sLat:anc.lat, sLng:anc.lng, since:Timestamp.fromDate(anc.since), idleLogged:anc.logged };
   S.me.lastLoc = { ...lastLoc, at:Timestamp.fromDate(new Date()) };
   updateDoc(doc(db,'users',S.me.id), { lastLoc })
-    .then(() => { S.lastPos = { at:new Date() }; const l = $('#locLine'); if (l) l.textContent = '📍 Location sent just now'; }).catch(() => {}); }
+    .then(() => { S.lastPos = { at:new Date() }; const l = $('#locLine'); if (l) l.textContent = '📍 Location அனுப்பியாச்சு'; }).catch(() => {}); }
 function startWatch(){ if (S.watchId != null || !navigator.geolocation) return;
   S.watchId = navigator.geolocation.watchPosition(p => sendLoc({lat:+p.coords.latitude.toFixed(6), lng:+p.coords.longitude.toFixed(6), acc:Math.round(p.coords.accuracy)}, false),
     () => {}, {enableHighAccuracy:true, maximumAge:60000, timeout:30000}); }
