@@ -6,98 +6,119 @@
 <meta name="theme-color" content="#12355b">
 <title>SGA Driver App</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Tamil:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--navy:#12355b;--green:#0f9d58;--blue:#1a73e8;--orange:#e8710a;--red:#d93025;--purple:#7b1fa2;--grey:#80868b;--bg:#f3f5f8;--card:#fff;--line:#dde2e8;--ink:#1d2733}
+:root{--navy:#0f2d52;--navy2:#1d4f8c;--gold:#d4a72c;--green:#13a35a;--blue:#1a73e8;--orange:#ef7d14;--red:#d93025;--purple:#7b3fc4;--grey:#7b8794;--bg:#eef2f7;--card:#fff;--line:#e1e7ef;--ink:#16212e;--sh:0 1px 2px rgba(15,45,82,.06),0 4px 14px rgba(15,45,82,.07)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{position:sticky;top:0;z-index:1000;background:var(--navy);color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px}
-header b{font-size:17px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,"Noto Sans Tamil",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:1000;background:linear-gradient(120deg,var(--navy),var(--navy2));color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+header b{font-size:17px;display:flex;align-items:center;gap:8px;font-weight:700}
+header b i{font-style:normal;background:var(--gold);color:var(--navy);font-weight:800;font-size:12px;padding:3px 7px;border-radius:7px;letter-spacing:.5px}
 header span{font-size:13px;display:flex;align-items:center;gap:8px}
-.tabs{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:46px;z-index:999;overflow-x:auto}
-.tabs button{flex:1;border:0;background:none;padding:12px 10px;font:600 14px inherit;color:var(--grey);border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}
-.tabs button.on{color:var(--navy);border-color:var(--navy)}
-.tabs .dot{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;line-height:18px}
-main{max-width:1100px;margin:0 auto;padding:12px}
+.tabs{display:flex;gap:6px;background:#fff;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:50px;z-index:999;overflow-x:auto;box-shadow:0 2px 6px rgba(15,45,82,.05)}
+.tabs button{flex:1;border:0;background:#f2f5f9;padding:9px 12px;font:600 14px inherit;color:#4a5866;border-radius:999px;white-space:nowrap;cursor:pointer;min-height:40px}
+.tabs button.on{background:var(--navy);color:#fff;box-shadow:0 2px 8px rgba(15,45,82,.3)}
+.tabs .dot{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;line-height:18px}
+main{max-width:1100px;margin:0 auto;padding:14px}
 section.tab{display:none}section.tab.on{display:block}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px;box-shadow:var(--sh)}
 .card h3{margin:0 0 10px;font-size:16px}
-h3.sec{margin:16px 2px 8px;font-size:16px}
-summary{font-weight:700;font-size:16px;cursor:pointer}
-label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px;color:#3c4650}
-input,select,textarea{width:100%;font:16px inherit;padding:10px 11px;border:1px solid #c5ccd5;border-radius:8px;background:#fff;color:var(--ink)}
-input[type=checkbox]{width:20px;height:20px;margin:0}
+.job{border-left:6px solid var(--grey)}
+.job.st-requested{border-left-color:#b06000}.job.st-assigned{border-left-color:var(--orange)}.job.st-started{border-left-color:var(--blue)}.job.st-picked{border-left-color:var(--purple)}.job.st-delivered{border-left-color:var(--green)}.job.late{border-left-color:var(--red)}
+h3.sec{margin:18px 2px 10px;font-size:16px;color:var(--navy)}
+summary{font-weight:700;font-size:16px;cursor:pointer;color:var(--navy)}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px;color:#3c4a59}
+input,select,textarea{width:100%;font:16px inherit;padding:11px 12px;border:1.5px solid #cfd8e3;border-radius:10px;background:#fbfcfe;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--navy2);box-shadow:0 0 0 3px rgba(29,79,140,.15);background:#fff}
+input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:var(--green)}
 textarea{min-height:60px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 12px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:var(--navy);color:#fff;font:600 15px inherit;cursor:pointer;text-decoration:none}
-.btn.big{width:100%;min-height:54px;font-size:17px;margin-top:12px}
-.btn.green{background:var(--green)}.btn.blue{background:var(--blue)}.btn.red{background:var(--red)}.btn.orange{background:var(--orange)}.btn.purple{background:var(--purple)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 18px;border:0;border-radius:12px;background:linear-gradient(135deg,var(--navy),var(--navy2));color:#fff;font:600 15px inherit;cursor:pointer;text-decoration:none;box-shadow:0 2px 6px rgba(15,45,82,.2)}
+.btn.big{width:100%;min-height:56px;font-size:17px;margin-top:12px;border-radius:14px}
+.btn.green{background:linear-gradient(135deg,#0f8f4e,#19b866)}.btn.blue{background:linear-gradient(135deg,#1662c9,#3a8dff)}.btn.red{background:linear-gradient(135deg,#c2261c,#e8503f)}.btn.orange{background:var(--orange)}.btn.purple{background:linear-gradient(135deg,#6531a8,#8f55e0)}
 .btn.wa{background:#1fa855}
-.btn.ghost{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
-.btn.sm{min-height:38px;padding:0 12px;font-size:13px}
+.btn.ghost{background:#fff;color:var(--navy);border:1.5px solid #c7d3e2;box-shadow:none}
+.btn.sm{min-height:38px;padding:0 13px;font-size:13px;border-radius:10px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-.link{background:none;border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:4px 10px;font:600 12px inherit;cursor:pointer}
+.link{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;padding:5px 10px;font:600 12px inherit;cursor:pointer}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:var(--grey);white-space:nowrap}
 .b-requested{background:#b06000}.b-assigned{background:var(--orange)}.b-started{background:var(--blue)}.b-picked{background:var(--purple)}.b-delivered{background:var(--green)}.b-cancelled{background:var(--grey)}
 .b-onjob{background:var(--blue)}.b-free{background:var(--green)}.b-off{background:var(--grey)}.b-out{background:#5f6368}
 .b-late{background:var(--red)}.b-pending{background:var(--orange)}.b-approved{background:var(--green)}.b-rejected{background:var(--red)}
+.b-short{background:#0b8a8a}.b-long{background:#8a3ffc}.b-direct{background:#b06000}
 .muted{color:var(--grey);font-size:13px}
-.err{background:#fce8e6;color:var(--red);padding:10px 12px;border-radius:8px;font-weight:600;margin-top:8px}
-.ok{background:#e6f4ea;color:#137333;padding:10px 12px;border-radius:8px;font-weight:600;margin-top:8px}
-.warn{background:#fef7e0;color:#8a5a00;padding:10px 12px;border-radius:8px;font-size:14px}
+.err{background:#fde9e7;color:#b3261e;padding:10px 12px;border-radius:10px;font-weight:600;margin-top:8px}
+.ok{background:#e3f6ea;color:#0d7a3e;padding:10px 12px;border-radius:10px;font-weight:600;margin-top:8px}
+.warn{background:#fff4e0;color:#8a5200;padding:10px 12px;border-radius:10px;font-size:14px;border:1px solid #f6d9a8}
 .late-txt{color:var(--red);font-weight:700}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.chip{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}
-.chip b{font-size:20px;display:block;line-height:1.1}
-.chip.alert{border-color:var(--orange);background:#fff8ef}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;margin-bottom:14px}
+.chip{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:12.5px;color:#4a5866;box-shadow:var(--sh);position:relative;overflow:hidden}
+.chip::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#c7d3e2)}
+.chip b{font-size:24px;display:block;line-height:1.15;color:var(--ink);font-weight:800}
+.chip.alert{background:#fff7ec;--c:var(--orange)}
 .filters{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 12px}
-.filters button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font:600 13px inherit;cursor:pointer}
+.filters button{border:1px solid #cfd8e3;background:#fff;border-radius:999px;padding:8px 14px;font:600 13px inherit;cursor:pointer;color:#3c4a59}
 .filters button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
-#map{height:50vh;min-height:300px;border-radius:12px;border:1px solid var(--line);margin-bottom:12px}
-.pin span{display:inline-block;color:#fff;font:700 11px system-ui;padding:3px 7px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);white-space:nowrap}
+#map{height:50vh;min-height:300px;border-radius:16px;border:1px solid var(--line);margin-bottom:12px;box-shadow:var(--sh)}
+.pin span{display:inline-block;color:#fff;font:700 11px Inter,system-ui;padding:3px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.4);white-space:nowrap}
+.av{width:40px;height:40px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:15px;flex:none}
+.who{display:flex;align-items:center;gap:10px}
 .steps{list-style:none;padding:0;margin:10px 0 0;font-size:13px}
 .steps li{padding:3px 0 3px 22px;position:relative;color:var(--grey)}
 .steps li::before{content:"";position:absolute;left:4px;top:8px;width:10px;height:10px;border-radius:50%;border:2px solid #c5ccd5;background:#fff}
 .steps li.done{color:var(--ink)}.steps li.done::before{background:var(--green);border-color:var(--green)}
 .photos{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .photos figure{margin:0;font-size:12px;color:var(--grey)}
-.photos img{width:120px;height:90px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#fff}
+.photos img{width:120px;height:90px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;background:#fff}
 .photos img.full{width:100%;height:auto;max-width:600px;cursor:zoom-out}
-.sides{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
-.side{position:relative;margin:0;height:110px;border:2px dashed var(--blue);border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--blue);cursor:pointer;overflow:hidden;background:#f7faff}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.side{position:relative;margin:0;height:112px;border:2px dashed #8fb3ea;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--blue);cursor:pointer;overflow:hidden;background:#f4f8ff}
 .side.ok{border-style:solid;border-color:var(--green)}
 .side img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.side span{font-size:26px}
-.side b{position:relative;z-index:1;background:rgba(255,255,255,.9);padding:1px 8px;border-radius:6px;font-size:13px;color:var(--ink)}
+.side span{font-size:28px}
+.side b{position:relative;z-index:1;background:rgba(255,255,255,.92);padding:2px 9px;border-radius:8px;font-size:13px;color:var(--ink)}
 .side.ok b::after{content:" ✓";color:var(--green)}
 .side input{display:none}
-.photo-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border:2px dashed var(--blue);border-radius:10px;color:var(--blue);font-weight:700;margin-top:10px;cursor:pointer}
+.photo-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border:2px dashed #8fb3ea;border-radius:14px;color:var(--blue);font-weight:700;margin-top:10px;cursor:pointer;background:#f4f8ff}
 .photo-btn input{display:none}
-.preview{width:100%;max-height:200px;object-fit:cover;border-radius:8px;margin-top:8px}
-canvas.sig{width:100%;height:160px;border:2px solid #c5ccd5;border-radius:10px;background:#fff;touch-action:none;display:block;margin-top:6px}
-.sigimg{width:100%;max-height:160px;object-fit:contain;border:2px solid var(--green);border-radius:10px;background:#fff;margin-top:6px}
+.preview{width:100%;max-height:200px;object-fit:cover;border-radius:12px;margin-top:8px}
+canvas.sig{width:100%;height:160px;border:2px solid #cfd8e3;border-radius:14px;background:#fff;touch-action:none;display:block;margin-top:6px}
+.sigimg{width:100%;max-height:160px;object-fit:contain;border:2px solid var(--green);border-radius:14px;background:#fff;margin-top:6px}
 .chk{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:6px}
-.chk label{display:flex;align-items:center;gap:8px;margin:0;font-weight:500;font-size:14px;min-height:34px}
+.chk label{display:flex;align-items:center;gap:8px;margin:0;font-weight:500;font-size:14px;min-height:36px}
 .stars{display:flex;gap:4px;margin-top:4px}
-.stars button{border:0;background:none;font-size:32px;line-height:1;color:#c5ccd5;cursor:pointer;padding:2px}
-.stars button.on{color:#f9ab00}
-.starline{color:#f9ab00;letter-spacing:1px}
-.box{border-top:1px dashed var(--line);margin-top:12px;padding-top:4px}
+.stars button{border:0;background:none;font-size:34px;line-height:1;color:#cfd8e3;cursor:pointer;padding:2px}
+.stars button.on{color:#f5b301}
+.starline{color:#f5b301;letter-spacing:1px}
+.box{border-top:1px dashed var(--line);margin-top:14px;padding-top:6px}
+.hero{border:0;color:#fff;background:linear-gradient(135deg,var(--navy),var(--navy2))}
+.hero.on{background:linear-gradient(135deg,#0d7d44,#18b062)}
+.hero.done{background:linear-gradient(135deg,#4a5866,#6b7c8f)}
+.hero .muted,.hero .loc-line{color:rgba(255,255,255,.85)}
+.hero summary{color:#fff}
+.hero .btn.big{background:#fff;color:var(--navy);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.hero.on .btn.big{background:rgba(255,255,255,.95);color:#b3261e}
+.hero .err,.hero .warn{color:#7a1a12}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px;background:#fff}
-th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;white-space:nowrap}
-th{background:#eef1f5;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;white-space:nowrap}
+th{background:#f2f5f9;font-size:12.5px;color:#4a5866;font-weight:700}
 td.n,th.n{text-align:right}
-tr.top td{background:#f1faf4}
-.login{max-width:400px;margin:40px auto;padding:0 16px}
-.login h1{color:var(--navy);text-align:center;margin-bottom:4px}
+tr.top td{background:#eefaf3}
+.red-txt{color:var(--red);font-weight:600}
+.login{max-width:400px;margin:0 auto;padding:40px 16px}
+.login .brand{text-align:center;margin-bottom:18px}
+.login .brand i{display:inline-block;font-style:normal;background:var(--gold);color:var(--navy);font-weight:800;padding:8px 14px;border-radius:12px;font-size:20px;letter-spacing:1px}
+.login h1{color:var(--navy);text-align:center;margin:10px 0 4px}
 .login p.sub{text-align:center;color:var(--grey);margin-top:0}
 .big-status{font-size:22px;font-weight:800;margin:4px 0}
 .loc-line{font-size:13px;margin-top:6px}
 ol.howto{padding-left:20px;margin:6px 0 0;font-size:14px}
 ol.howto li{margin:4px 0}
-@media(max-width:600px){main{padding:10px}th,td{padding:7px 8px;font-size:13px}.tabs button{padding:12px 8px;font-size:13px}}
+@media(max-width:600px){main{padding:10px}th,td{padding:7px 8px;font-size:13px}.tabs button{padding:8px 10px;font-size:13px}}
 </style>
 </head>
 <body>
@@ -126,6 +147,9 @@ const PHOTO_KEEP_DAYS = 90; // photo cleanup keeps this many days
 const COMPANY = 'SGA Group';
 const PHOTO_MAX_AGE_MIN = 10;
 const LOC_EVERY_MIN = 2;      // driver location update interval (saves free Firebase quota)
+const CHECKIN_RADIUS_M = 300;   // default distance allowed from an office/branch for check-in
+const PICKUP_RADIUS_M = 500;    // direct start must be this close to the job's pickup pin
+const BACK_TO_OFFICE_MIN = 60;  // if check-out is away from office, work ends at last delivery + this
 const JOB_DAYS = 3;           // admin screen loads jobs of last N days (+ reports load any dates) // photo must be taken within this many minutes (blocks old gallery photos)
 /* =================================== */
 
@@ -134,7 +158,7 @@ const fb = initializeApp(firebaseConfig); const auth = getAuth(fb); const db = g
 
 const S = { me:null, users:[], drivers:[], jobs:[], att:{}, pendingExp:[], tab:'live', jobFilter:'active', unsubs:[], map:null, markers:{}, fitted:false,
   myAtt:null, myActive:[], myToday:[], myExp:[], dtab:'jobs', files:{}, kms:{}, sig:{}, chk:{}, rcv:{}, rate:{}, fbk:{}, bill:null,
-  anchor:null, watchId:null, lastSent:0, lastPos:null, day:null, rep:null, exp:null, settingUp:false, myReq:[] };
+  anchor:null, watchId:null, lastSent:0, lastPos:null, day:null, rep:null, exp:null, settingUp:false, myReq:[], places:[] };
 
 /* ---------- constants ---------- */
 const STEP = { requested:'Branch request – no driver yet', assigned:'Assigned', started:'Going to pickup', picked:'Picked up – going to drop', delivered:'Delivered', cancelled:'Cancelled' };
@@ -143,7 +167,7 @@ const JOB_TYPES = ['Delivery to customer','Pickup from customer','Branch / showr
 const CUSTOMER_TYPES = ['Delivery to customer','Pickup from customer','Service pickup','Service drop'];
 const SIDES = [['front','Front'],['back','Back'],['left','Left side'],['right','Right side']];
 const CHECK = ['Keys','RC copy','Insurance copy','Service book','Tool kit & jack','Fuel level checked'];
-const EXP_TYPES = ['Bus','Auto / Taxi','Fuel','Toll','Parking','Food','Other'];
+const EXP_TYPES = ['Bus pass','Bus','Auto / Taxi','Fuel','Toll','Parking','Food','Other'];
 const ROLE_NAME = { admin:'Admin', driver:'Driver', branch:'Branch' };
 const TA_STEP = { assigned:'புது வேலை', started:'Pickup-க்கு போறீங்க', picked:'வண்டி எடுத்தாச்சு – Drop-க்கு போறீங்க', delivered:'ஒப்படைச்சாச்சு', cancelled:'ரத்து' };
 const TA_SIDE = { front:'முன் பக்கம்', back:'பின் பக்கம்', left:'இடது பக்கம்', right:'வலது பக்கம்' };
@@ -168,7 +192,7 @@ const ago = ts => { const d = toDate(ts); if (!d) return 'just now'; const m = m
 const rupee = n => '₹' + Math.round(n||0).toLocaleString('en-IN');
 const stars = n => n ? '★'.repeat(n) + '☆'.repeat(5-n) : '';
 const mapLink = l => l && l.lat ? `https://www.google.com/maps?q=${l.lat},${l.lng}` : '';
-const navLink = place => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place||'')}`;
+const navLink = (place, ll) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ll && ll.lat != null ? ll.lat + ',' + ll.lng : (place||''))}`;
 const waLink = (phone, text) => `https://wa.me/${phone ? '91' + cleanPhone(phone) : ''}?text=${encodeURIComponent(text)}`;
 const distM = (a, b) => { const R = 6371000, r = x => x*Math.PI/180, dLa = r(b.lat-a.lat), dLo = r(b.lng-a.lng);
   const h = Math.sin(dLa/2)**2 + Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
@@ -196,6 +220,16 @@ function busy(btn, on, text){ if (!btn) return; if (on) { if (!btn.dataset.t) bt
   else { btn.disabled = false; btn.textContent = btn.dataset.t || btn.textContent; delete btn.dataset.t; } }
 const dtInput = d => { const x = toDate(d); return x ? `${ymd(x)}T${pad(x.getHours())}:${pad(x.getMinutes())}` : ''; };
 const userById = id => S.users.find(u => u.id === id);
+const parseLL = t => { const m = String(t||'').match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/); return m ? { lat:+(+m[1]).toFixed(6), lng:+(+m[2]).toFixed(6) } : null; };
+const llTxt = l => l && l.lat != null ? `${l.lat}, ${l.lng}` : '';
+const AVC = ['#1d4f8c','#13a35a','#7b3fc4','#ef7d14','#0b8a8a','#c2261c','#b06000','#3a5bd9'];
+const avatar = (name, id) => { const n = String(name||'?').trim(), ini = n.split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase();
+  let h = 0; for (const c of String(id||n)) h = (h*31 + c.charCodeAt(0)) >>> 0; return `<span class="av" style="background:${AVC[h % AVC.length]}">${esc(ini)}</span>`; };
+function nearestPlace(pos){ let best = null; (S.places||[]).forEach(p => { const d = distM(p, pos); if (!best || d < best.d) best = { p, d }; }); return best; }
+const kmTxt = m => m == null ? '' : (m >= 1000 ? (m/1000).toFixed(1) + ' km' : Math.round(m) + ' m');
+function tripKm(j){ if (j.dropKm != null && j.pickKm != null && j.dropKm >= j.pickKm) return j.dropKm - j.pickKm;
+  if (j.pickLoc && j.dropLoc && j.pickLoc.lat && j.dropLoc.lat) return Math.round(distM(j.pickLoc, j.dropLoc) * 1.3 / 100) / 10; return null; }
+const DIST_NAME = { short:'Short (city)', long:'Long (outstation)' };
 function isLate(j){ const due = toDate(j.dueAt); if (!due || j.status === 'cancelled') return false;
   if (j.status === 'delivered') { const d = toDate(j.deliveredAt); return d ? d > due : false; }
   return Date.now() > due.getTime(); }
@@ -224,7 +258,7 @@ async function boot(u){
 async function renderLogin(msg=''){
   let setupDone = true;
   try { setupDone = (await getDoc(doc(db,'meta','setup'))).exists(); } catch(e) {}
-  root.innerHTML = `<div class="login"><h1>SGA Driver App</h1><p class="sub">${setupDone ? 'Login with your mobile number<br>உங்க mobile number வச்சு login பண்ணுங்க' : 'First-time setup: create the admin login'}</p>
+  root.innerHTML = `<div class="login"><div class="brand"><i>SGA</i></div><h1>Driver App</h1><p class="sub">${setupDone ? 'Login with your mobile number<br>உங்க mobile number வச்சு login பண்ணுங்க' : 'First-time setup: create the admin login'}</p>
    ${msg ? `<div class="err">${esc(msg)}</div>` : ''}
    <form id="lf" class="card">
      ${setupDone ? '' : `<label for="ln">Admin name</label><input id="ln" required autocomplete="name">`}
@@ -250,7 +284,7 @@ async function renderLogin(msg=''){
   };
 }
 function header(){ const t = {admin:'SGA Driver Tracking', branch:'SGA Driver Requests', driver:'SGA Driver App'}[S.me.role] || 'SGA Driver App';
-  return `<header><b>${t}</b><span>${esc(S.me.name)} <button class="link" id="lo">Logout</button></span></header>`; }
+  return `<header><b><i>SGA</i>${t.replace('SGA ','')}</b><span>${esc(S.me.name)} <button class="link" id="lo">Logout</button></span></header>`; }
 function bindLogout(){ $('#lo').onclick = async () => { clearSubs(); await signOut(auth); }; }
 
 /* ======================= SHARED JOB CARD ======================= */
@@ -261,9 +295,11 @@ function jobCard(j, mode){
   const doneIdx = {assigned:0, started:1, picked:2, delivered:3}[j.status] ?? -1;
   const drv = userById(j.driverId);
   const chk = j.checklist ? CHECK.filter(c => j.checklist[c]) : [];
-  return `<div class="card"><div class="row"><b>${esc(j.vehicleNo)} ${esc(j.model||'')}</b>
+  const tk = tripKm(j);
+  return `<div class="card job st-${j.status} ${late ? 'late' : ''}"><div class="row"><b>${esc(j.vehicleNo)} ${esc(j.model||'')}</b>
      <span>${late ? `<span class="badge b-late">${ta ? 'தாமதம்' : 'LATE'}</span> ` : ''}<span class="badge b-${j.status}">${(ta ? TA_STEP[j.status] : STEP[j.status])||esc(j.status)}</span></span></div>
    <div class="muted">${esc(j.type)} · ${esc(j.day)}${j.requestedByName ? ' · Requested by ' + esc(j.requestedByName) : ''}</div>
+   <div class="acts" style="margin-top:4px">${j.dist ? `<span class="badge b-${j.dist}">${ta ? (j.dist === 'long' ? 'தூரம் (Long)' : 'அருகில் (Short)') : DIST_NAME[j.dist]}</span>` : ''}${j.allowDirect ? `<span class="badge b-direct">${ta ? 'நேரா pickup-ல இருந்து start' : 'Direct start allowed'}</span>` : ''}${tk != null ? `<span class="muted">~${tk} km</span>` : ''}</div>
    ${due ? `<div class="${late ? 'late-txt' : ''}" style="font-size:14px">⏰ ${ta ? 'இந்த நேரத்துக்குள் கொடுக்கணும்:' : 'Deliver by'} ${fmtDT(j.dueAt)}</div>` : ''}
    <div style="margin-top:4px"><b>${ta ? 'எடுக்க வேண்டிய இடம்:' : 'From:'}</b> ${esc(j.from)}<br><b>${ta ? 'கொடுக்க வேண்டிய இடம்:' : 'To:'}</b> ${esc(j.to)}</div>
    ${j.customer || j.custPhone ? `<div><b>Customer:</b> ${esc(j.customer)} ${j.custPhone ? `<a href="tel:${esc(j.custPhone)}">${esc(j.custPhone)}</a>` : ''}</div>` : ''}
@@ -328,6 +364,13 @@ function startAdmin(){
        <li>Driver phone: Battery saver OFF. Settings → Apps → Google Maps → Battery → <b>Unrestricted</b>; Location → <b>Allow all the time</b>.</li>
        <li>To watch: log in with that Gmail on Google Maps (phone or computer) → <b>Location sharing</b>.</li>
       </ol></details>
+     <details class="card" open><summary>📍 Check-in places (office / branches)</summary>
+      <p class="muted">Drivers can check in only within ${CHECKIN_RADIUS_M} m of these places (not from home or bus stop). Stand at the office and tap "Use my current location", or paste GPS from Google Maps.</p>
+      <div class="grid2"><div><label for="plName">Place name</label><input id="plName" placeholder="Sowripalayam Skoda yard"></div>
+        <div><label for="plLL">GPS (lat, lng)</label><input id="plLL" placeholder="11.0168, 76.9558"></div>
+        <div><label for="plR">Allowed distance (metres)</label><input id="plR" type="number" value="${CHECKIN_RADIUS_M}"></div></div>
+      <div class="acts"><button class="btn ghost" id="plHere" type="button">📍 Use my current location</button><button class="btn" id="plAdd" type="button">Add place</button></div>
+      <div id="plMsg"></div><div id="plList" style="margin-top:10px"></div></details>
      <details class="card"><summary>Free space: delete old photos</summary>
       <p class="muted">The free Firebase plan has 1 GB. Each job keeps about 10 small photos. Delete photos older than ${PHOTO_KEEP_DAYS} days once every 2–3 months. Job details and reports are kept.</p>
       <div id="clMsg"></div><button class="btn red" id="clBtn">Delete photos older than ${PHOTO_KEEP_DAYS} days</button></details>
@@ -359,6 +402,16 @@ function startAdmin(){
   $('#rLoad').onclick = loadReport; $('#rCsv').onclick = downloadReportCsv;
   $('#eLoad').onclick = loadExpMonth; $('#eCsv').onclick = downloadExpCsv;
   $('#clBtn').onclick = cleanupPhotos;
+  $('#plHere').onclick = async () => { const b = $('#plHere'); busy(b, true, 'Getting location…'); const p = await getPos(); busy(b, false);
+    if (!p) { $('#plMsg').innerHTML = '<div class="err">Location not available. Allow location and try again.</div>'; return; }
+    $('#plLL').value = llTxt(p); $('#plMsg').innerHTML = `<div class="ok">Got location (accuracy ${p.acc} m).</div>`; };
+  $('#plAdd').onclick = async () => { const name = $('#plName').value.trim(), ll = parseLL($('#plLL').value), r = Math.max(50, Number($('#plR').value) || CHECKIN_RADIUS_M);
+    if (!name || !ll) { $('#plMsg').innerHTML = '<div class="err">Enter place name and GPS.</div>'; return; }
+    try { await addDoc(collection(db,'places'), { name, lat:ll.lat, lng:ll.lng, radius:r, createdAt:serverTimestamp() }); $('#plName').value = ''; $('#plLL').value = '';
+      $('#plMsg').innerHTML = `<div class="ok">${esc(name)} added.</div>`; } catch(e) { $('#plMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; } };
+  $('#plList').addEventListener('click', async e => { const b = e.target.closest('[data-pl]'); if (!b) return; const p = S.places.find(x => x.id === b.dataset.pl);
+    if (!p || !confirm(`Remove ${p.name}?`)) return; try { const bt = writeBatch(db); bt.delete(doc(db,'places',p.id)); await bt.commit(); } catch(err) { alert(friendly(err)); } });
+  S.unsubs.push(onSnapshot(collection(db,'places'), snap => { S.places = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => a.name.localeCompare(b.name)); renderPlaces(); }, e => console.error(e)));
 
   S.unsubs.push(onSnapshot(collection(db,'users'), snap => {
     S.users = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (a.name||'').localeCompare(b.name||''));
@@ -385,12 +438,17 @@ function jobFields(p){ return `<div class="grid2">
   <div><label for="${p}To">Drop at</label><input id="${p}To" required></div>
   <div><label for="${p}Cust">Customer name</label><input id="${p}Cust"></div>
   <div><label for="${p}CPh">Customer phone</label><input id="${p}CPh" type="tel" inputmode="numeric"></div>
- </div><label for="${p}Note">Notes</label><textarea id="${p}Note" placeholder="Keys, documents, timing…"></textarea>`; }
+  <div><label for="${p}Dist">Distance</label><select id="${p}Dist"><option value="short">Short (city)</option><option value="long">Long (outstation)</option></select></div>
+  <div><label for="${p}PLL">Pickup GPS (optional)</label><input id="${p}PLL" placeholder="11.0168, 76.9558 or Google Maps link"></div>
+  <div><label for="${p}DLL">Drop GPS (optional)</label><input id="${p}DLL" placeholder="11.0168, 76.9558 or Google Maps link"></div>
+ </div><div class="muted">GPS: Google Maps-ல அந்த இடத்தை long-press பண்ணா மேல வர்ற numbers-ஐ copy பண்ணி paste பண்ணுங்க. Driver navigation சரியா போகும்; direct start-க்கும் இது தேவை.</div>
+ <label for="${p}Note">Notes</label><textarea id="${p}Note" placeholder="Keys, documents, timing…"></textarea>`; }
 function readJobFields(p){ const dueV = $('#'+p+'Due').value;
   return { type:$('#'+p+'Type').value, vehicleNo:$('#'+p+'Veh').value.trim().toUpperCase(), model:$('#'+p+'Model').value.trim(),
     from:$('#'+p+'From').value.trim(), to:$('#'+p+'To').value.trim(), customer:$('#'+p+'Cust').value.trim(), custPhone:cleanPhone($('#'+p+'CPh').value),
-    notes:$('#'+p+'Note').value.trim(), dueAt: dueV ? Timestamp.fromDate(new Date(dueV)) : null }; }
-function clearJobFields(p){ ['Veh','Model','From','To','Cust','CPh','Note','Due'].forEach(k => { const el = $('#'+p+k); if (el) el.value = ''; }); }
+    notes:$('#'+p+'Note').value.trim(), dueAt: dueV ? Timestamp.fromDate(new Date(dueV)) : null,
+    dist:$('#'+p+'Dist').value, pickupLL:parseLL($('#'+p+'PLL').value), dropLL:parseLL($('#'+p+'DLL').value) }; }
+function clearJobFields(p){ ['Veh','Model','From','To','Cust','CPh','Note','Due','PLL','DLL'].forEach(k => { const el = $('#'+p+k); if (el) el.value = ''; }); }
 
 function showTab(t){ S.tab = t;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
@@ -425,12 +483,13 @@ function renderLive(){
     <div class="chip ${late?'alert':''}"><b>${late}</b>Late jobs</div>
     <div class="chip ${idle?'alert':''}"><b>${idle}</b>Idle ${IDLE_MIN}+ min</div>
     <div class="chip"><b>${S.jobs.filter(j=>j.status==='delivered'&&j.day===today()).length}</b>Delivered today</div>`;
+  $('#liveChips').querySelectorAll('.chip').forEach((c, i) => { if (!c.classList.contains('alert')) c.style.setProperty('--c', ['#1a73e8','#13a35a','#7b8794','#b06000','#d93025','#ef7d14','#13a35a'][i] || '#c7d3e2'); });
   setDot('jobs', req + late);
   const order = {onjob:0, free:1, off:2, out:3};
   ds.sort((a,b) => (!!b.idle - !!a.idle) || (order[a.st.k] - order[b.st.k]));
   $('#liveList').innerHTML = ds.length ? ds.map(({d, st, idle}) => { const a = S.att[d.id], j = st.job, l = d.lastLoc;
-    return `<div class="card"><div class="row"><b>${esc(d.name)}</b><span class="badge b-${st.k}">${esc(st.t)}</span></div>
-      ${a ? `<div class="muted">Checked in: ${fmtTime(a.inAt)}${a.status==='out' ? ` · Checked out: ${fmtTime(a.outAt)}` : ''}</div>` : ''}
+    return `<div class="card"><div class="row"><span class="who">${avatar(d.name, d.id)}<b>${esc(d.name)}</b></span><span class="badge b-${st.k}">${esc(st.t)}</span></div>
+      ${a ? `<div class="muted" style="margin-top:6px">In ${fmtTime(a.inAt)} at <b>${esc(a.inPlace || 'unknown place')}</b>${a.direct ? ' <span class="badge b-direct">Direct start</span>' : ''}${a.status==='out' ? ` · Out ${fmtTime(a.outAt)} ${a.outAway ? `<span class="red-txt">away from office (${kmTxt(a.outDist)})</span>` : 'at ' + esc(a.outPlace || '')}` : ''}</div>` : ''}
       ${j ? `<div style="margin-top:6px">${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]}</span> <b>${esc(j.vehicleNo)}</b> ${esc(j.model||'')}<br><span class="muted">${esc(j.from)} → ${esc(j.to)}</span></div>` : ''}
       <div class="loc-line">${l ? `📍 Last location: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
       ${idle ? `<div class="warn" style="margin-top:8px">⚠️ ${idle.kind === 'still' ? `At the same place for <b>${dur(idle.m)}</b> (since ${fmtTime(idle.since)})` : `No location update for <b>${dur(idle.m)}</b> – app closed or phone locked`}</div>` : ''}
@@ -458,7 +517,11 @@ function buildDailyText(){ const t = today(), js = S.jobs.filter(j => j.day === 
   const rated = done.filter(j => j.rating); const avg = rated.length ? (rated.reduce((s,j)=>s+j.rating,0)/rated.length).toFixed(1) : '-';
   const lines = [`*${COMPANY} – Driver report ${new Date().toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})}*`, '',
     `Drivers on duty: ${on} / ${ds.length}`, `Jobs today: ${js.length} | Delivered: ${done.length} | In progress: ${prog.length}`,
+    `Short jobs: ${js.filter(j=>j.dist!=='long').length} | Long jobs: ${js.filter(j=>j.dist==='long').length}`,
     `Branch requests waiting: ${S.jobs.filter(j=>j.status==='requested').length}`, `Customer rating today: ${avg} ★`];
+  const away = ds.filter(d => S.att[d.id] && S.att[d.id].outAway); const dir = ds.filter(d => S.att[d.id] && S.att[d.id].direct);
+  if (dir.length) lines.push('', '*Direct start (not from office):* ' + dir.map(d => d.name + ' – ' + (S.att[d.id].inPlace||'')).join(', '));
+  if (away.length) lines.push('', '*Checked out away from office:* ' + away.map(d => `${d.name} (${fmtTime(S.att[d.id].outAt)})`).join(', '));
   if (late.length) lines.push('', '*Late jobs:*', ...late.map(j => `• ${j.vehicleNo} – ${j.driverName || 'no driver'} (due ${fmtTime(j.dueAt)})`));
   if (idle.length) lines.push('', `*Idle ${IDLE_MIN}+ min:*`, ...idle.map(x => `• ${x.d.name} – ${x.i.kind === 'still' ? 'same place ' : 'no update '}${dur(x.i.m)}`));
   if (off.length) lines.push('', '*Not checked in:* ' + off.map(d => d.name).join(', '));
@@ -467,16 +530,22 @@ function buildDailyText(){ const t = today(), js = S.jobs.filter(j => j.day === 
   return lines.join('\n'); }
 
 function fillDriverSelect(){ const sel = $('#jDriver'); if (!sel) return; const v = sel.value;
-  sel.innerHTML = '<option value="">Select driver</option>' + S.drivers.filter(d => d.active !== false).map(d =>
-    `<option value="${d.id}">${esc(d.name)} – ${esc(driverState(d).t)}</option>`).join('');
+  const ds = S.drivers.filter(d => d.active !== false).map(d => { const tj = S.jobs.filter(j => j.driverId === d.id && j.day === today() && j.status !== 'cancelled');
+    return { d, st:driverState(d), sh:tj.filter(j => j.dist !== 'long').length, lg:tj.filter(j => j.dist === 'long').length }; })
+    .sort((a,b) => ((a.st.k === 'off' || a.st.k === 'out') - (b.st.k === 'off' || b.st.k === 'out')) || (a.lg - b.lg) || (a.sh - b.sh));
+  sel.innerHTML = '<option value="">Select driver</option>' + ds.map(({d, st, sh, lg}) =>
+    `<option value="${d.id}">${st.k === 'off' || st.k === 'out' ? '⛔ ' : '✅ '}${esc(d.name)} – ${esc(st.t)} · today ${sh} short / ${lg} long</option>`).join('');
   sel.value = v; }
+function directOk(d, j){ const a = S.att[d.id]; if (a && a.status === 'in') return { ok:true, direct:false };
+  return confirm(`${d.name} has NOT checked in today.\n\nJobs can only be given to checked-in drivers.\nAllow DIRECT START for this job? (only for early / long pickups – he must check in at the pickup place${j && j.pickupLL ? '' : '; add Pickup GPS for this'})`) ? { ok:true, direct:true } : { ok:false }; }
 async function createJob(ev){ ev.preventDefault(); const btn = $('#jBtn'), msg = $('#jMsg');
   const d = S.drivers.find(x => x.id === $('#jDriver').value); if (!d) { msg.innerHTML = '<div class="err">Select a driver.</div>'; return; }
+  const fields = readJobFields('j'); const dk = directOk(d, fields); if (!dk.ok) return;
   const busyJob = activeJobOf(d.id);
   if (busyJob && !confirm(`${d.name} already has a job (${busyJob.vehicleNo}). Add this job to his list anyway?`)) return;
   busy(btn, true);
   try {
-    await addDoc(collection(db,'jobs'), { ...readJobFields('j'), driverId:d.id, driverName:d.name, status:'assigned', day:today(),
+    await addDoc(collection(db,'jobs'), { ...fields, allowDirect:dk.direct, driverId:d.id, driverName:d.name, status:'assigned', day:today(),
       createdAt:serverTimestamp(), assignedAt:serverTimestamp(), createdBy:S.me.name, pickPhoto:false, dropPhoto:false, signature:false });
     clearJobFields('j'); msg.innerHTML = `<div class="ok">Job assigned to ${esc(d.name)}.</div>`; setTimeout(() => msg.innerHTML = '', 4000);
   } catch(e) { msg.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
@@ -507,8 +576,9 @@ async function jobAction(e){ if (e.target.tagName === 'IMG') { e.target.classLis
   if (b.dataset.act === 'photos') showPhotos(document.getElementById('ph-'+j.id), 'jobId', j.id, b); }
 async function jobChange(e){ const s = e.target; if (s.dataset.act !== 'assign' || !s.value) return;
   const d = S.drivers.find(x => x.id === s.value), j = S.jobs.find(x => x.id === s.dataset.id);
-  if (!d || !j || !confirm(`Give job ${j.vehicleNo} to ${d.name}?`)) { s.value = ''; return; }
-  try { await updateDoc(doc(db,'jobs',j.id), {driverId:d.id, driverName:d.name, status:'assigned', assignedAt:serverTimestamp(), assignedBy:S.me.name}); } catch(err) { alert(friendly(err)); } }
+  if (!d || !j) { s.value = ''; return; }
+  const dk = directOk(d, j); if (!dk.ok || (!dk.direct && !confirm(`Give job ${j.vehicleNo} to ${d.name}?`))) { s.value = ''; return; }
+  try { await updateDoc(doc(db,'jobs',j.id), {driverId:d.id, driverName:d.name, status:'assigned', allowDirect:dk.direct, assignedAt:serverTimestamp(), assignedBy:S.me.name}); } catch(err) { alert(friendly(err)); } }
 
 /* ----- users ----- */
 async function createUserForm(ev){ ev.preventDefault(); const btn = $('#uBtn'), msg = $('#uMsg');
@@ -526,6 +596,10 @@ async function createUserForm(ev){ ev.preventDefault(); const btn = $('#uBtn'), 
   } catch(e) { msg.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   if (sec) deleteApp(sec).catch(()=>{});
   busy(btn, false); }
+function renderPlaces(){ const el = $('#plList'); if (!el) return;
+  el.innerHTML = S.places.length ? S.places.map(p => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><span>📍 <b>${esc(p.name)}</b> <span class="muted">${esc(llTxt(p))} · ${esc(p.radius)} m</span></span>
+    <span class="acts" style="margin:0"><a class="btn sm ghost" href="${mapLink(p)}" target="_blank" rel="noopener">Map</a><button class="btn sm red" data-pl="${p.id}">Remove</button></span></div>`).join('')
+    : '<div class="warn">No places yet. Until you add places, drivers can check in from anywhere.</div>'; }
 function renderUsers(){ const el = $('#userList'); if (!el) return;
   el.innerHTML = S.users.map(u => `<div class="card"><div class="row"><b>${esc(u.name)}</b>
      <span><span class="badge ${u.role==='admin'?'b-picked':u.role==='branch'?'b-requested':'b-started'}">${ROLE_NAME[u.role]||esc(u.role)}</span> ${u.active===false?'<span class="badge b-cancelled">Disabled</span>':''}</span></div>
@@ -597,35 +671,45 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
     const evs = ev.docs.map(d => d.data()), exps = ex.docs.map(d => d.data());
     const km = j => (j.dropKm != null && j.pickKm != null && j.dropKm >= j.pickKm) ? j.dropKm - j.pickKm : null;
     const hrs = a => { const i = toDate(a.inAt), o = toDate(a.outAt); return i && o ? (o - i)/36e5 : null; };
-    const mk = name => ({name, days:0, hrs:0, jobs:0, done:0, dueN:0, onTime:0, rSum:0, rN:0, idle:0, idleMin:0, km:0, exp:0});
+    const lastDel = {}; jobs.forEach(j => { const d = toDate(j.deliveredAt); if (j.status === 'delivered' && d) { const k = j.driverId + '_' + j.day; if (!lastDel[k] || d > lastDel[k]) lastDel[k] = d; } });
+    const cnt = a => { const i = toDate(a.inAt), o = toDate(a.outAt); if (!i || !o) return null; let end = o;
+      if (a.outAway) { const ld = lastDel[a.driverId + '_' + a.date]; end = ld ? new Date(Math.min(o.getTime(), ld.getTime() + BACK_TO_OFFICE_MIN*60000)) : o; }
+      return Math.max(0, (end - i)/36e5); };
+    const mk = name => ({name, days:0, hrs:0, chrs:0, away:0, direct:0, jobs:0, done:0, dueN:0, onTime:0, rSum:0, rN:0, idle:0, idleMin:0, km:0, exp:0, sh:0, lg:0, gkm:0});
     const sum = {}; S.drivers.forEach(d => sum[d.id] = mk(d.name));
-    att.forEach(a => { const s = sum[a.driverId] ||= mk(a.name); s.days++; s.hrs += hrs(a) || 0; });
-    jobs.forEach(j => { const s = sum[j.driverId] ||= mk(j.driverName); if (j.status !== 'cancelled') s.jobs++;
+    att.forEach(a => { const s = sum[a.driverId] ||= mk(a.name); s.days++; s.hrs += hrs(a) || 0; s.chrs += cnt(a) || 0; if (a.outAway) s.away++; if (a.direct) s.direct++; });
+    jobs.forEach(j => { const s = sum[j.driverId] ||= mk(j.driverName); if (j.status !== 'cancelled') { s.jobs++; if (j.dist === 'long') s.lg++; else s.sh++; } if (j.status === 'delivered') s.gkm += tripKm(j) || 0;
       if (j.status === 'delivered') { s.done++; s.km += km(j) || 0; if (j.dueAt) { s.dueN++; if (!isLate(j)) s.onTime++; } if (j.rating) { s.rSum += j.rating; s.rN++; } } });
     evs.forEach(e => { const s = sum[e.driverId] ||= mk(e.name); s.idle++; s.idleMin += e.mins || 0; });
     exps.forEach(x => { if (x.status === 'approved') { const s = sum[x.driverId] ||= mk(x.name); s.exp += x.amount || 0; } });
     const rows = Object.values(sum).map(s => { const otp = s.dueN ? Math.round(s.onTime*100/s.dueN) : null, avg = s.rN ? s.rSum/s.rN : null;
       return { ...s, otp, avg, pts: s.done*10 + s.onTime*5 + Math.round((avg||0)*10) - s.idle*5 }; }).sort((a,b) => b.pts - a.pts || a.name.localeCompare(b.name));
-    S.rep = { f, t, rows, att, jobs, km, hrs };
+    S.rep = { f, t, rows, att, jobs, km, hrs, cnt };
     out.innerHTML = `<div class="card"><h3>🏆 Driver ranking (${esc(f)} to ${esc(t)})</h3><div class="scroll"><table>
-      <thead><tr><th>#</th><th>Driver</th><th class="n">Points</th><th class="n">Delivered</th><th class="n">On-time</th><th class="n">Rating</th><th class="n">Idle alerts</th><th class="n">Days</th><th class="n">Work hrs</th><th class="n">Car KM</th><th class="n">Expenses</th></tr></thead>
-      <tbody>${rows.map((r,i) => `<tr class="${i===0 && r.pts>0 ? 'top' : ''}"><td>${i+1}</td><td>${esc(r.name)}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.done}</td><td class="n">${r.otp != null ? r.otp + '%' : '-'}</td><td class="n">${r.avg != null ? r.avg.toFixed(1) + ' ★' : '-'}</td><td class="n">${r.idle}</td><td class="n">${r.days}</td><td class="n">${r.hrs.toFixed(1)}</td><td class="n">${Math.round(r.km)}</td><td class="n">${rupee(r.exp)}</td></tr>`).join('')}</tbody></table></div>
+      <thead><tr><th>#</th><th>Driver</th><th class="n">Points</th><th class="n">Delivered</th><th class="n">On-time</th><th class="n">Rating</th><th class="n">Idle alerts</th><th class="n">Days</th><th class="n">Counted hrs</th><th class="n">Away checkouts</th><th class="n">Car KM</th><th class="n">Expenses</th></tr></thead>
+      <tbody>${rows.map((r,i) => `<tr class="${i===0 && r.pts>0 ? 'top' : ''}"><td>${i+1}</td><td>${esc(r.name)}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.done}</td><td class="n">${r.otp != null ? r.otp + '%' : '-'}</td><td class="n">${r.avg != null ? r.avg.toFixed(1) + ' ★' : '-'}</td><td class="n">${r.idle}</td><td class="n">${r.days}</td><td class="n">${r.chrs.toFixed(1)}</td><td class="n ${r.away ? 'red-txt' : ''}">${r.away}</td><td class="n">${Math.round(r.km)}</td><td class="n">${rupee(r.exp)}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted">Points = Delivered × 10 + On-time deliveries × 5 + Average rating × 10 − Idle alerts × 5. Use it for monthly incentive.</p></div>
+      <div class="card"><h3>🛣️ Short / Long distance allocation</h3><div class="scroll"><table>
+      <thead><tr><th>Driver</th><th class="n">Short (city)</th><th class="n">Long (outstation)</th><th class="n">Long %</th><th class="n">Total jobs</th><th class="n">Trip km (approx)</th></tr></thead>
+      <tbody>${[...rows].sort((a,b) => b.lg - a.lg || b.sh - a.sh).map(r => { const tot = r.sh + r.lg; return `<tr><td>${esc(r.name)}</td><td class="n">${r.sh}</td><td class="n">${r.lg}</td><td class="n">${tot ? Math.round(r.lg*100/tot) + '%' : '-'}</td><td class="n">${tot}</td><td class="n">${Math.round(r.gkm)}</td></tr>`; }).join('')}
+      ${(() => { const S1 = rows.reduce((a,r)=>a+r.sh,0), L1 = rows.reduce((a,r)=>a+r.lg,0); return `<tr><td><b>Total</b></td><td class="n"><b>${S1}</b></td><td class="n"><b>${L1}</b></td><td class="n">${S1+L1 ? Math.round(L1*100/(S1+L1)) + '%' : '-'}</td><td class="n"><b>${S1+L1}</b></td><td class="n">${Math.round(rows.reduce((a,r)=>a+r.gkm,0))}</td></tr>`; })()}</tbody></table></div>
+      <p class="muted">Use this to share long trips fairly. Trip km = car KM if entered, else GPS distance from pickup to drop × 1.3.</p></div>
       <div class="card"><h3>Attendance</h3><div class="scroll"><table>
-      <thead><tr><th>Date</th><th>Driver</th><th>In</th><th>Out</th><th class="n">Hours</th><th>Check-in place</th></tr></thead>
-      <tbody>${att.map(a => `<tr><td>${esc(a.date)}</td><td>${esc(a.name)}</td><td>${fmtTime(a.inAt)}</td><td>${fmtTime(a.outAt)||'<span class="muted">not out</span>'}</td><td class="n">${hrs(a) != null ? hrs(a).toFixed(1) : ''}</td><td>${a.inLoc && a.inLoc.lat ? `<a href="${mapLink(a.inLoc)}" target="_blank" rel="noopener">map</a>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No attendance.</td></tr>'}</tbody></table></div></div>
+      <thead><tr><th>Date</th><th>Driver</th><th>In</th><th>Check-in place</th><th>Out</th><th>Check-out place</th><th class="n">Claimed hrs</th><th class="n">Counted hrs</th></tr></thead>
+      <tbody>${att.map(a => `<tr><td>${esc(a.date)}</td><td>${esc(a.name)}</td><td>${fmtTime(a.inAt)}</td><td>${a.direct ? '<span class="badge b-direct">Direct</span> ' : ''}${a.inLoc && a.inLoc.lat ? `<a href="${mapLink(a.inLoc)}" target="_blank" rel="noopener">${esc(a.inPlace || 'map')}</a>` : esc(a.inPlace || '')}</td><td>${fmtTime(a.outAt)||'<span class="muted">not out</span>'}</td><td class="${a.outAway ? 'red-txt' : ''}">${a.outAt ? (a.outLoc && a.outLoc.lat ? `<a class="${a.outAway ? 'red-txt' : ''}" href="${mapLink(a.outLoc)}" target="_blank" rel="noopener">${esc(a.outPlace || 'map')}${a.outAway && a.outDist != null ? ' (' + kmTxt(a.outDist) + ')' : ''}</a>` : esc(a.outPlace || '')) : ''}</td><td class="n">${hrs(a) != null ? hrs(a).toFixed(1) : ''}</td><td class="n"><b>${cnt(a) != null ? cnt(a).toFixed(1) : ''}</b></td></tr>`).join('') || '<tr><td colspan="8" class="muted">No attendance.</td></tr>'}</tbody></table></div>
+      <p class="muted">Counted hrs: if check-out is away from office (e.g. from home at night), work ends at last delivery + ${BACK_TO_OFFICE_MIN} min.</p></div>
       <div class="card"><h3>Jobs</h3><div class="scroll"><table>
-      <thead><tr><th>Date</th><th>Driver</th><th>Vehicle</th><th>Type</th><th>From → To</th><th>Status</th><th>Due</th><th>Delivered</th><th>Rating</th><th class="n">Car KM</th></tr></thead>
-      <tbody>${jobs.map(j => `<tr><td>${esc(j.day)}</td><td>${esc(j.driverName)}</td><td>${esc(j.vehicleNo)}</td><td>${esc(j.type)}</td><td>${esc(j.from)} → ${esc(j.to)}</td><td>${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></td><td>${fmtDT(j.dueAt)}</td><td>${fmtDT(j.deliveredAt)}</td><td class="starline">${stars(j.rating)}</td><td class="n">${km(j) ?? ''}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">No jobs.</td></tr>'}</tbody></table></div></div>`;
+      <thead><tr><th>Date</th><th>Driver</th><th>Vehicle</th><th>Type</th><th>From → To</th><th>Distance</th><th>Status</th><th>Due</th><th>Delivered</th><th>Rating</th><th class="n">Trip km</th></tr></thead>
+      <tbody>${jobs.map(j => `<tr><td>${esc(j.day)}</td><td>${esc(j.driverName)}</td><td>${esc(j.vehicleNo)}</td><td>${esc(j.type)}</td><td>${esc(j.from)} → ${esc(j.to)}</td><td>${j.dist ? `<span class="badge b-${j.dist}">${j.dist === 'long' ? 'Long' : 'Short'}</span>` : ''}</td><td>${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></td><td>${fmtDT(j.dueAt)}</td><td>${fmtDT(j.deliveredAt)}</td><td class="starline">${stars(j.rating)}</td><td class="n">${tripKm(j) ?? ''}</td></tr>`).join('') || '<tr><td colspan="11" class="muted">No jobs.</td></tr>'}</tbody></table></div></div>`;
     $('#rCsv').disabled = false;
   } catch(e) { out.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   busy(btn, false); }
 function downloadReportCsv(){ const r = S.rep; if (!r) return;
-  csvDownload([['DRIVER RANKING', r.f + ' to ' + r.t], ['Rank','Driver','Points','Delivered','On-time %','Avg rating','Idle alerts','Idle minutes','Days present','Working hrs','Car KM','Approved expenses'],
-    ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.days, x.hrs.toFixed(1), Math.round(x.km), x.exp]), [],
-    ['ATTENDANCE'], ['Date','Driver','In','Out','Hours'], ...r.att.map(a => [a.date, a.name, fmtTime(a.inAt), fmtTime(a.outAt), r.hrs(a) != null ? r.hrs(a).toFixed(1) : '']), [],
-    ['JOBS'], ['Date','Driver','Vehicle','Model','Type','From','To','Customer','Status','Late','Due','Started','Picked','Delivered','Received by','Rating','Feedback','Pickup KM','Drop KM','Car KM'],
-    ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtTime(j.startedAt), fmtTime(j.pickedAt), fmtDT(j.deliveredAt), j.receivedBy, j.rating, j.feedback, j.pickKm ?? '', j.dropKm ?? '', r.km(j) ?? ''])],
+  csvDownload([['DRIVER RANKING', r.f + ' to ' + r.t], ['Rank','Driver','Points','Delivered','On-time %','Avg rating','Idle alerts','Idle minutes','Days present','Claimed hrs','Counted hrs','Away checkouts','Direct starts','Short jobs','Long jobs','Trip km','Approved expenses'],
+    ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.days, x.hrs.toFixed(1), x.chrs.toFixed(1), x.away, x.direct, x.sh, x.lg, Math.round(x.gkm), x.exp]), [],
+    ['ATTENDANCE'], ['Date','Driver','In','Check-in place','Out','Check-out place','Away from office','Claimed hrs','Counted hrs'], ...r.att.map(a => [a.date, a.name, fmtTime(a.inAt), a.inPlace, fmtTime(a.outAt), a.outPlace, a.outAway ? 'YES ' + kmTxt(a.outDist) : '', r.hrs(a) != null ? r.hrs(a).toFixed(1) : '', r.cnt(a) != null ? r.cnt(a).toFixed(1) : '']), [],
+    ['JOBS'], ['Date','Driver','Vehicle','Model','Type','Distance','From','To','Customer','Status','Late','Due','Started','Picked','Delivered','Received by','Rating','Feedback','Pickup KM','Drop KM','Trip km'],
+    ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, DIST_NAME[j.dist] || '', j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtTime(j.startedAt), fmtTime(j.pickedAt), fmtDT(j.deliveredAt), j.receivedBy, j.rating, j.feedback, j.pickKm ?? '', j.dropKm ?? '', tripKm(j) ?? ''])],
     `driver-report_${r.f}_to_${r.t}.csv`); }
 
 /* ======================= BRANCH ======================= */
@@ -686,6 +770,7 @@ function startDriver(){
     $('#xBillPrev').innerHTML = `<img class="preview" src="${S.bill.url}" alt="Bill photo">`; $('#xBillLbl').firstChild.textContent = '📷 Bill photo ரெடி ✓ (மாத்த தொடுங்க)'; };
   $('#xBtn').onclick = saveExpense;
   const uid = S.me.id;
+  S.unsubs.push(onSnapshot(collection(db,'places'), snap => { S.places = snap.docs.map(d => ({id:d.id, ...d.data()})); }, e => console.error(e)));
   S.unsubs.push(onSnapshot(doc(db,'attendance', uid + '_' + today()), s => { S.myAtt = s.exists() ? s.data() : null; renderToday(); renderMyJobs(); }, e => console.error(e)));
   S.unsubs.push(onSnapshot(query(collection(db,'jobs'), where('driverId','==',uid), where('status','in',ACTIVE)), s => {
     S.myActive = s.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (toDate(a.dueAt)||toDate(a.createdAt)||0) - (toDate(b.dueAt)||toDate(b.createdAt)||0)); renderMyJobs(); fillExpJobs(); }, e => console.error(e)));
@@ -696,26 +781,38 @@ function startDriver(){
 }
 function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
   if (!a) { stopWatch();
-    el.innerHTML = `<div class="card"><div class="big-status">வணக்கம், ${esc(S.me.name)} 👋</div><p class="muted">வேலை ஆரம்பிக்கும்போது <b>Check in</b> அழுத்துங்க. Location கேட்டா <b>Allow</b> குடுங்க.</p>
+    const dj = S.myActive.find(j => j.allowDirect && j.status === 'assigned');
+    el.innerHTML = `<div class="card hero"><div class="big-status">வணக்கம், ${esc(S.me.name)} 👋</div><p class="muted">Office / branch-க்கு வந்ததும் <b>Check in</b> அழுத்துங்க. வீடு, bus stop-ல இருந்து Check in ஆகாது. Location கேட்டா <b>Allow</b> குடுங்க.</p>
+      ${dj ? `<div class="warn">🚗 <b>${esc(dj.vehicleNo)}</b> job-க்கு நேரா pickup இடத்துல இருந்து Check in பண்ணலாம் (${esc(dj.from)}).</div>` : ''}
       <div id="inMsg"></div><button class="btn big green" id="inBtn">✅ Check in (வேலை ஆரம்பம்)</button></div>`;
     $('#inBtn').onclick = checkIn; return; }
   if (a.status === 'in') { startWatch();
-    el.innerHTML = `<div class="card"><div class="row"><div class="big-status" style="color:var(--green)">டியூட்டியில் இருக்கீங்க</div><span class="muted">Check in: ${fmtTime(a.inAt)}</span></div>
+    el.innerHTML = `<div class="card hero on"><div class="row"><div class="big-status">டியூட்டியில் இருக்கீங்க ✓</div><span class="muted">Check in: ${fmtTime(a.inAt)} · ${esc(a.inPlace || '')}</span></div>
       <div class="loc-line muted" id="locLine">${S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்'}</div>
       <details style="margin-top:10px"><summary style="font-size:14px">Check out (வேலை முடிஞ்சதும்)</summary>
         <div id="outMsg"></div><button class="btn big red" id="outBtn">Check out (வேலை முடிவு)</button></details></div>`;
     $('#outBtn').onclick = checkOut; return; }
   stopWatch();
-  el.innerHTML = `<div class="card"><div class="big-status">இன்னைக்கு வேலை முடிஞ்சது ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
-async function checkIn(){ const btn = $('#inBtn'); busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
-  if (!pos) $('#inMsg').innerHTML = '<div class="warn">Location OFF-ஆ இருக்கு அல்லது block ஆகியிருக்கு. Phone Location ON பண்ணி, இந்த site-க்கு Allow குடுங்க.</div>';
-  try { await setDoc(doc(db,'attendance', S.me.id + '_' + today()), { driverId:S.me.id, name:S.me.name, date:today(), status:'in', inAt:serverTimestamp(), inLoc:pos });
+  el.innerHTML = `<div class="card hero done"><div class="big-status">இன்னைக்கு வேலை முடிஞ்சது ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
+async function checkIn(){ const btn = $('#inBtn'), msg = $('#inMsg'); busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
+  if (!pos) { msg.innerHTML = '<div class="err">Location OFF-ஆ இருக்கு அல்லது block ஆகியிருக்கு. Phone Location ON பண்ணி, இந்த site-க்கு Allow குடுங்க. அப்புறம் மறுபடி Check in.</div>'; busy(btn, false); return; }
+  if (pos.acc > 1000) { msg.innerHTML = `<div class="err">GPS சரியா கிடைக்கல (${pos.acc} m). வெளியே திறந்த இடத்துக்கு வந்து மறுபடி முயற்சி பண்ணுங்க.</div>`; busy(btn, false); return; }
+  let inPlace = '', inDist = null, direct = false;
+  const np = nearestPlace(pos), tol = Math.min(pos.acc || 0, 150);
+  if (!S.places.length) inPlace = 'No office set';
+  else if (np && np.d <= (np.p.radius || CHECKIN_RADIUS_M) + tol) { inPlace = np.p.name; inDist = Math.round(np.d); }
+  else { const dj = S.myActive.find(j => j.allowDirect && j.status === 'assigned');
+    if (dj && (!dj.pickupLL || distM(dj.pickupLL, pos) <= PICKUP_RADIUS_M + tol)) { direct = true; inPlace = 'Direct start – ' + dj.vehicleNo + ' pickup'; inDist = dj.pickupLL ? Math.round(distM(dj.pickupLL, pos)) : null; }
+    else { msg.innerHTML = `<div class="err">நீங்க office / branch-ல இல்ல. அங்க வந்து Check in பண்ணுங்க.<br>பக்கத்துல இருக்குற இடம்: <b>${esc(np.p.name)}</b> – ${kmTxt(np.d)} தூரம்.${dj && dj.pickupLL ? `<br>Direct start job: pickup இடம் ${kmTxt(distM(dj.pickupLL, pos))} தூரம்.` : ''}</div>`; busy(btn, false); return; } }
+  try { await setDoc(doc(db,'attendance', S.me.id + '_' + today()), { driverId:S.me.id, name:S.me.name, date:today(), status:'in', inAt:serverTimestamp(), inLoc:pos, inPlace, inDist, direct });
     if (pos) sendLoc(pos, true, true);
   } catch(e) { $('#inMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
 async function checkOut(){ const btn = $('#outBtn');
   if (S.myActive.some(j => j.status !== 'assigned') && !confirm('ஒரு வேலை இன்னும் முடியல. Check out பண்ணணுமா?')) return;
   busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
-  try { await updateDoc(doc(db,'attendance', S.me.id + '_' + today()), { status:'out', outAt:serverTimestamp(), outLoc:pos }); }
+  const np = pos ? nearestPlace(pos) : null, atPlace = np && np.d <= (np.p.radius || CHECKIN_RADIUS_M) + Math.min(pos.acc || 0, 150);
+  try { await updateDoc(doc(db,'attendance', S.me.id + '_' + today()), { status:'out', outAt:serverTimestamp(), outLoc:pos,
+      outPlace: atPlace ? np.p.name : (pos ? 'Away from office' : 'Location off'), outDist: np ? Math.round(np.d) : null, outAway: S.places.length ? !atPlace : false }); }
   catch(e) { $('#outMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
 
 function sideSlots(j){ const fs = S.files[j.id] || {};
@@ -726,12 +823,12 @@ function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty =
     const wa = j.custPhone && CUSTOMER_TYPES.includes(j.type) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, S.me.name, S.me.phone))}" target="_blank" rel="noopener">WhatsApp customer-க்கு</a>` : '';
     if (!onDuty) act = '<div class="warn" style="margin-top:10px">முதல்ல மேல <b>Check in</b> பண்ணுங்க.</div>';
     else if (j.status === 'assigned') act = `<div class="acts">${wa}</div><button class="btn big blue" data-act="started" data-id="${j.id}">▶ பயணம் ஆரம்பி (Start)</button>`;
-    else if (j.status === 'started') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.from)}" target="_blank" rel="noopener">🗺️ Pickup இடத்துக்கு வழி</a>${wa}</div>
+    else if (j.status === 'started') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.from, j.pickupLL)}" target="_blank" rel="noopener">🗺️ Pickup இடத்துக்கு வழி</a>${wa}</div>
        <div class="box"><b>Pickup-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">முன், பின் photo-ல <b>number plate</b> தெரியணும். கீறல், அடி இருந்தா அதுவும் தெரியணும்.</div>${sideSlots(j)}
        <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}"></div>
        <div id="m-${j.id}"></div><button class="btn big purple" data-act="picked" data-id="${j.id}">✓ வண்டி எடுத்தாச்சு</button>`;
     else if (j.status === 'picked') { const ck = S.chk[j.id] || {}, r = S.rate[j.id] || 0, cust = CUSTOMER_TYPES.includes(j.type);
-      act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.to)}" target="_blank" rel="noopener">🗺️ Drop இடத்துக்கு வழி</a>${wa}</div>
+      act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.to, j.dropLL)}" target="_blank" rel="noopener">🗺️ Drop இடத்துக்கு வழி</a>${wa}</div>
        <div class="box"><b>Drop-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">முன், பின் photo-ல <b>number plate</b> தெரியணும்.</div>${sideSlots(j)}
        <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}" placeholder="${j.pickKm != null ? 'Pickup-ல ' + esc(j.pickKm) : ''}"></div>
        <div class="box"><b>ஒப்படைச்சதை tick பண்ணுங்க</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(TA_CHECK[c] || c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>
