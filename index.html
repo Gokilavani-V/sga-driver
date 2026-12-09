@@ -167,7 +167,7 @@ const fb = initializeApp(firebaseConfig); const auth = getAuth(fb); const db = g
 
 const S = { me:null, users:[], drivers:[], jobs:[], att:{}, pendingExp:[], tab:'live', jobFilter:'active', unsubs:[], map:null, markers:{}, fitted:false,
   myAtt:null, myActive:[], myToday:[], myExp:[], dtab:'jobs', files:{}, kms:{}, sig:{}, chk:{}, rcv:{}, rate:{}, fbk:{}, bill:null,
-  anchor:null, watchId:null, lastSent:0, lastPos:null, day:null, rep:null, exp:null, settingUp:false, myReq:[], places:[] };
+  anchor:null, watchId:null, lastSent:0, lastPos:null, day:null, rep:null, exp:null, settingUp:false, myReq:[], places:[], tg:null, issues:[], ratings:{}, sentKeys:new Set(), isPhotos:[] };
 
 /* ---------- constants ---------- */
 const STEP = { requested:'Branch request – no driver yet', assigned:'Assigned', started:'Going to pickup', picked:'Picked up – going to drop', delivered:'Delivered', cancelled:'Cancelled' };
@@ -229,7 +229,7 @@ function busy(btn, on, text){ if (!btn) return; if (on) { if (!btn.dataset.t) bt
   else { btn.disabled = false; btn.textContent = btn.dataset.t || btn.textContent; delete btn.dataset.t; } }
 const dtInput = d => { const x = toDate(d); return x ? `${ymd(x)}T${pad(x.getHours())}:${pad(x.getMinutes())}` : ''; };
 const userById = id => S.users.find(u => u.id === id);
-const parseLL = t => { const m = String(t||'').match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/); return m ? { lat:+(+m[1]).toFixed(6), lng:+(+m[2]).toFixed(6) } : null; };
+const parseLL = t => { const m = String(t||'').match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/); return m ? { lat:+(+m[1]).toFixed(6), lng:+(+m[2]).toFixed(6) } : null; };
 const llTxt = l => l && l.lat != null ? `${l.lat}, ${l.lng}` : '';
 const AVC = ['#1d4f8c','#13a35a','#7b3fc4','#ef7d14','#0b8a8a','#c2261c','#b06000','#3a5bd9'];
 const avatar = (name, id) => { const n = String(name||'?').trim(), ini = n.split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase();
@@ -239,6 +239,13 @@ const kmTxt = m => m == null ? '' : (m >= 1000 ? (m/1000).toFixed(1) + ' km' : M
 function tripKm(j){ if (j.dropKm != null && j.pickKm != null && j.dropKm >= j.pickKm) return j.dropKm - j.pickKm;
   if (j.pickLoc && j.dropLoc && j.pickLoc.lat && j.dropLoc.lat) return Math.round(distM(j.pickLoc, j.dropLoc) * 1.3 / 100) / 10; return null; }
 const DIST_NAME = { short:'Short (city)', long:'Long (outstation)' };
+const ISSUE_TYPES = [['accident','Accident – விபத்து'],['scratch','Scratch / Dent – கீறல், அடி'],['puncture','Puncture / Breakdown – பஞ்சர், பழுது'],['customer','Customer issue – Customer பிரச்சனை'],['other','Other – மற்றவை']];
+const ISSUE_NAME = Object.fromEntries(ISSUE_TYPES.map(([k,t]) => [k, t.split(' – ')[0]]));
+const ratingOf = j => (S.ratings[j.id] || {}).rating || j.rating || null;
+const commentOf = j => (S.ratings[j.id] || {}).comment || j.feedback || '';
+const rndKey = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+const rateLink = j => `${location.origin}${location.pathname}?rate=${encodeURIComponent(j.id)}&k=${encodeURIComponent(j.rateKey)}&v=${encodeURIComponent(j.vehicleNo||'')}`;
+const rateMsg = j => `Vanakkam ${j.customer || ''}, ${COMPANY}: your vehicle ${j.vehicleNo} has been delivered. Please rate our driver service (1 minute): ${rateLink(j)}  Thank you!`;
 const estMin = (a, b) => a && b && a.lat != null && b.lat != null ? Math.round(distM(a, b) * ROAD_FACTOR / 1000 / AVG_SPEED_KMPH * 60 + TRAVEL_BUFFER_MIN) : null;
 function leg(j, which){ // which: 'pickup' | 'drop'
   const st = toDate(which === 'pickup' ? j.startedAt : j.pickedAt), en = toDate(which === 'pickup' ? j.pickedAt : j.deliveredAt);
@@ -250,7 +257,7 @@ function pickupLate(j){ const p = toDate(j.pickupAt), a = toDate(j.pickedAt); if
 function isLate(j){ const due = toDate(j.dueAt); if (!due || j.status === 'cancelled') return false;
   if (j.status === 'delivered') { const d = toDate(j.deliveredAt); return d ? d > due : false; }
   return Date.now() > due.getTime(); }
-const stepLabel = st => { const [a, b] = String(st||'').split('-'); const A = {pickup:'Pickup', drop:'Drop', signature:'Customer signature', bill:'Bill'}[a] || a;
+const stepLabel = st => { const [a, b] = String(st||'').split('-'); const A = {pickup:'Pickup', drop:'Drop', signature:'Customer signature', bill:'Bill', issue:'Problem photo'}[a] || a;
   const B = (SIDES.find(x => x[0] === b) || [0, b])[1]; return b ? `${A} · ${B}` : A; };
 function custMsg(j, driverName, driverPhone){ return `Vanakkam ${j.customer || ''}, this is ${COMPANY}. Your vehicle ${j.vehicleNo} ${j.model||''} is on the way. Driver: ${driverName}${driverPhone ? ' (' + driverPhone + ')' : ''}. Thank you!`; }
 
@@ -262,8 +269,24 @@ window.addEventListener('appinstalled', () => { installEvt = null; showInstall()
 function showInstall(){ document.querySelectorAll('.inst').forEach(b => b.style.display = installEvt ? '' : 'none'); }
 document.addEventListener('click', async e => { if (!e.target.closest('.inst') || !installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch(x) {} installEvt = null; showInstall(); });
 
+/* ---------- customer rating page (no login) ---------- */
+function renderRatePage(p){ const jobId = p.get('rate'), k = p.get('k') || '', v = p.get('v') || ''; let r = 0;
+  root.innerHTML = `<div class="login"><div class="brand"><i>SGA</i></div><h1>Thank you!</h1>
+    <p class="sub">How was our driver service for your vehicle <b>${esc(v)}</b>?<br>எங்கள் டிரைவர் சேவை எப்படி இருந்தது?</p>
+    <div class="card"><div class="stars" id="rs" style="justify-content:center">${[1,2,3,4,5].map(n => `<button type="button" data-n="${n}" aria-label="${n} star">★</button>`).join('')}</div>
+      <label for="rc">Comment (optional) / கருத்து</label><textarea id="rc" maxlength="500"></textarea>
+      <div id="rm"></div><button class="btn big green" id="rb">Submit</button></div></div>`;
+  $('#rs').onclick = e => { const b = e.target.closest('button'); if (!b) return; r = +b.dataset.n; $('#rs').querySelectorAll('button').forEach(x => x.classList.toggle('on', +x.dataset.n <= r)); };
+  $('#rb').onclick = async () => { if (!r) { $('#rm').innerHTML = '<div class="err">Please tap the stars. / நட்சத்திரத்தை தொடுங்க.</div>'; return; }
+    busy($('#rb'), true, 'Sending…');
+    try { await setDoc(doc(db,'ratings',jobId), { rating:r, comment:$('#rc').value.trim().slice(0,500), k, at:serverTimestamp() });
+      root.querySelector('.card').innerHTML = `<div class="big-status" style="text-align:center">🙏 Thank you!</div><p class="muted" style="text-align:center">${'★'.repeat(r)} – நன்றி! Your feedback helps us serve you better.</p>`; }
+    catch(e) { root.querySelector('.card').innerHTML = '<div class="big-status" style="text-align:center">🙏 Thank you!</div><p class="muted" style="text-align:center">Your rating is already recorded, or this link has expired.</p>'; } }; }
+
 /* ---------- start ---------- */
-onAuthStateChanged(auth, u => { if (!S.settingUp) boot(u); });
+const QS = new URLSearchParams(location.search);
+if (QS.get('rate')) renderRatePage(QS);
+else onAuthStateChanged(auth, u => { if (!S.settingUp) boot(u); });
 setInterval(() => { if (S.day && S.day !== today()) location.reload(); if (S.me && S.me.role === 'admin') { renderLive(); } }, 60000);
 
 async function boot(u){
@@ -337,7 +360,7 @@ function jobCard(j, mode){
    ${mode !== 'driver' ? `<div><b>Driver:</b> ${j.driverId ? esc(j.driverName) + (drv && mode === 'branch' ? ` · <a href="tel:${esc(drv.phone)}">${esc(drv.phone)}</a>` : '') : '<span class="muted">Not assigned yet</span>'}</div>` : ''}
    ${j.pickKm != null ? `<div class="muted">Car KM: ${esc(j.pickKm)}${j.dropKm != null ? ` → ${esc(j.dropKm)} (${j.dropKm - j.pickKm} km)` : ''}</div>` : ''}
    ${j.status !== 'requested' && j.status !== 'cancelled' ? `<ul class="steps">${steps.map(([t, ts, loc], i) => `<li class="${i <= doneIdx ? 'done' : ''}">${t}${ts ? ' – ' + fmtDT(ts) : ''}${loc && loc.lat && mode === 'admin' ? ` · <a href="${mapLink(loc)}" target="_blank" rel="noopener">map</a>` : ''}</li>`).join('')}</ul>` : ''}
-   ${j.status === 'delivered' && (j.receivedBy || j.rating) ? `<div style="margin-top:6px;font-size:14px">Received by <b>${esc(j.receivedBy||'')}</b> ${j.rating ? `<span class="starline">${stars(j.rating)}</span>` : ''}${j.feedback ? `<br><span class="muted">"${esc(j.feedback)}"</span>` : ''}</div>` : ''}
+   ${j.status === 'delivered' && (j.receivedBy || ratingOf(j)) ? `<div style="margin-top:6px;font-size:14px">Received by <b>${esc(j.receivedBy||'')}</b> ${ratingOf(j) ? `· Customer rating <span class="starline">${stars(ratingOf(j))}</span>` : (mode === 'admin' && j.rateKey ? '<span class="muted">· rating not given yet</span>' : '')}${commentOf(j) ? `<br><span class="muted">"${esc(commentOf(j))}"</span>` : ''}</div>` : ''}
    ${chk.length ? `<div class="muted">Handed over: ${chk.map(esc).join(', ')}</div>` : ''}
    ${mode === 'admin' ? legTxt(leg(j,'pickup'), (j.allowDirect ? 'Home' : 'Start') + ' → pickup') + legTxt(leg(j,'drop'), 'Pickup → drop') : ''}
    ${mode === 'admin' ? adminJobActs(j) : ''}
@@ -347,6 +370,8 @@ function adminJobActs(j){ const drv = userById(j.driverId);
      ${j.pickPhoto || j.dropPhoto ? `<button class="btn sm ghost" data-act="photos" data-id="${j.id}">Show photos</button>` : ''}
      ${['requested','assigned'].includes(j.status) ? `<select data-act="assign" data-id="${j.id}" style="width:auto"><option value="">${j.status==='requested' ? 'Assign driver…' : 'Change driver…'}</option>${S.drivers.filter(d=>d.active!==false&&d.id!==j.driverId).map(d=>`<option value="${d.id}">${esc(d.name)} – ${esc(driverState(d).t)}</option>`).join('')}</select>` : ''}
      ${j.custPhone && j.driverId && ACTIVE.includes(j.status) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, j.driverName, drv && drv.phone))}" target="_blank" rel="noopener">WhatsApp customer</a>` : ''}
+     ${j.status === 'delivered' && j.custPhone && !ratingOf(j) ? (j.rateKey ? `<a class="btn sm wa" href="${waLink(j.custPhone, rateMsg(j))}" target="_blank" rel="noopener">⭐ Send rating link</a>` : `<button class="btn sm ghost" data-act="mkrate" data-id="${j.id}">⭐ Make rating link</button>`) : ''}
+     ${j.status === 'requested' ? nearestHtml(j.pickupLL, true) : ''}
      ${[...ACTIVE,'requested'].includes(j.status) ? `<button class="btn sm red" data-act="cancel" data-id="${j.id}">Cancel</button>` : ''}
    </div><div class="photos" id="ph-${j.id}"></div>`; }
 
@@ -358,7 +383,8 @@ function startAdmin(){
   <main>
    <section class="tab" id="t-live">
      <div class="chips" id="liveChips"></div>
-     <div class="acts" style="margin:0 0 12px"><button class="btn wa" id="waRep">📤 Send today's report on WhatsApp</button></div>
+     <div id="issueBox"></div>
+     <div class="acts" style="margin:0 0 12px"><button class="btn wa" id="waRep">📤 Send today's report on WhatsApp</button><span id="tgState" class="muted"></span></div>
      <div id="map"></div>
      <div class="warn" style="margin-bottom:12px">Map shows each driver's last location from the app (check-in, job steps, or while the app is open). <b>Orange</b> = same place or no update for ${IDLE_MIN}+ min. For non-stop tracking use Google Maps location sharing.</div>
      <div id="liveList"></div>
@@ -366,6 +392,7 @@ function startAdmin(){
    <section class="tab" id="t-jobs">
      <details class="card" id="jobBox"><summary>+ Assign new job</summary>
       <form id="jobForm">${jobFields('j')}
+       <div id="jSug" class="acts"></div>
        <label for="jDriver">Driver</label><select id="jDriver" required></select>
        <div id="jMsg"></div><button class="btn big" id="jBtn">Assign job</button>
       </form></details>
@@ -395,6 +422,17 @@ function startAdmin(){
        <li>Driver phone: Battery saver OFF. Settings → Apps → Google Maps → Battery → <b>Unrestricted</b>; Location → <b>Allow all the time</b>.</li>
        <li>To watch: log in with that Gmail on Google Maps (phone or computer) → <b>Location sharing</b>.</li>
       </ol></details>
+     <details class="card"><summary>🔔 Telegram alerts to superior / HR</summary>
+      <ol class="howto">
+       <li>Telegram app → search <b>@BotFather</b> → send <b>/newbot</b> → name: <i>SGA Driver Alerts</i> → copy the <b>token</b> it gives.</li>
+       <li>Superior and HR: open your new bot in Telegram and press <b>START</b>.</li>
+       <li>Paste the token below → <b>Find chat IDs</b> → <b>Save</b> → <b>Send test</b>.</li>
+       <li>Keep this admin app open on the HR / office computer during work hours. It checks every minute and sends alerts.</li></ol>
+      <label for="tgTok">Bot token</label><input id="tgTok" placeholder="123456789:AA...">
+      <label for="tgChats">Chat IDs (comma separated)</label><input id="tgChats" placeholder="123456789, 987654321">
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tgOn"> Alerts ON</label>
+      <div class="acts"><button class="btn ghost" id="tgFind" type="button">Find chat IDs</button><button class="btn" id="tgSave" type="button">Save</button><button class="btn green" id="tgTest" type="button">Send test</button></div>
+      <div id="tgMsg"></div></details>
      <details class="card" open><summary>📍 Check-in places (office / branches)</summary>
       <p class="muted">Drivers can check in only within ${CHECKIN_RADIUS_M} m of these places (not from home or bus stop). Stand at the office and tap "Use my current location", or paste GPS from Google Maps.</p>
       <div class="grid2"><div><label for="plName">Place name</label><input id="plName" placeholder="Sowripalayam Skoda yard"></div>
@@ -422,8 +460,21 @@ function startAdmin(){
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(S.map);
 
   $('#jobForm').onsubmit = createJob;
+  $('#jPLL').addEventListener('input', renderSuggest);
+  $('#jSug').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { $('#jDriver').value = b.dataset.pick; b.textContent = '✓ ' + b.textContent; } });
   $('#uForm').onsubmit = createUserForm;
   $('#waRep').onclick = () => window.open(waLink('', buildDailyText()), '_blank');
+  $('#issueBox').addEventListener('click', async e => { if (e.target.tagName === 'IMG') { e.target.classList.toggle('full'); return; }
+    const b = e.target.closest('[data-is]'); if (!b) return; const id = b.dataset.id;
+    if (b.dataset.is === 'photos') return showPhotos(document.getElementById('isph-'+id), 'issueId', id, b);
+    if (!confirm('Mark this problem as resolved?')) return;
+    try { await updateDoc(doc(db,'issues',id), { status:'resolved', resolvedBy:S.me.name, resolvedAt:serverTimestamp() }); } catch(err) { alert(friendly(err)); } });
+  S.unsubs.push(onSnapshot(query(collection(db,'issues'), where('status','==','open')), snap => {
+    S.issues = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (toDate(b.at)||0) - (toDate(a.at)||0)); renderIssues(); renderLive(); queueAlerts(); }, e => console.error(e)));
+  S.unsubs.push(onSnapshot(query(collection(db,'ratings'), where('at','>=',Timestamp.fromDate(new Date(Date.now() - JOB_DAYS*864e5)))), snap => {
+    snap.docs.forEach(d => S.ratings[d.id] = d.data()); renderJobs(); queueAlerts(); }, e => console.error(e)));
+  S.unsubs.push(onSnapshot(doc(db,'config','telegram'), snap => { S.tg = snap.exists() ? snap.data() : null; fillTg(); tgState(); }, e => console.error(e)));
+  $('#tgFind').onclick = tgFind; $('#tgSave').onclick = tgSave; $('#tgTest').onclick = () => { sendTG('✅ SGA Driver alerts are working. / Alert வேலை செய்யுது.'); $('#tgMsg').innerHTML = '<div class="ok">Test sent. Check Telegram.</div>'; };
   $('#jobFilters').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.jobFilter = b.dataset.f;
     document.querySelectorAll('#jobFilters button').forEach(x => x.classList.toggle('on', x === b)); renderJobs(); };
   $('#jobList').addEventListener('click', jobAction);
@@ -447,11 +498,11 @@ function startAdmin(){
   S.unsubs.push(onSnapshot(collection(db,'users'), snap => {
     S.users = snap.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (a.name||'').localeCompare(b.name||''));
     S.drivers = S.users.filter(u => u.role === 'driver');
-    fillDriverSelect(); renderLive(); renderUsers(); renderJobs();
+    fillDriverSelect(); renderLive(); renderUsers(); renderJobs(); queueAlerts();
   }, e => console.error(e)));
   const since = Timestamp.fromDate(new Date(Date.now() - JOB_DAYS*864e5));
   S.unsubs.push(onSnapshot(query(collection(db,'jobs'), where('createdAt','>=',since), orderBy('createdAt','desc')), snap => {
-    S.jobs = snap.docs.map(d => ({id:d.id, ...d.data()})); renderLive(); renderJobs(); fillDriverSelect();
+    S.jobs = snap.docs.map(d => ({id:d.id, ...d.data()})); renderLive(); renderJobs(); fillDriverSelect(); queueAlerts();
   }, e => console.error(e)));
   S.unsubs.push(onSnapshot(query(collection(db,'attendance'), where('date','==',today())), snap => {
     S.att = {}; snap.docs.forEach(d => { const a = d.data(); S.att[a.driverId] = a; }); renderLive(); fillDriverSelect();
@@ -511,6 +562,7 @@ function renderLive(){
   const req = S.jobs.filter(j => j.status === 'requested').length, late = S.jobs.filter(j => ACTIVE.includes(j.status) && isLate(j)).length, idle = ds.filter(x => x.idle).length;
   $('#liveChips').innerHTML = `<div class="chip"><b>${cnt('onjob')}</b>On job</div><div class="chip"><b>${cnt('free')}</b>On duty, free</div>
     <div class="chip"><b>${cnt('off')}</b>Not checked in</div>
+    <div class="chip ${S.issues.length?'alert':''}"><b>${S.issues.length}</b>Open problems</div>
     <div class="chip ${req?'alert':''}"><b>${req}</b>Branch requests</div>
     <div class="chip ${late?'alert':''}"><b>${late}</b>Late jobs</div>
     <div class="chip ${idle?'alert':''}"><b>${idle}</b>Idle ${IDLE_MIN}+ min</div>
@@ -542,13 +594,20 @@ function renderLive(){
   const pts = Object.values(S.markers).map(m => m.getLatLng());
   if (!S.fitted && pts.length) { S.fitted = true; pts.length === 1 ? S.map.setView(pts[0], 14) : S.map.fitBounds(L.latLngBounds(pts).pad(0.2)); }
 }
+function renderIssues(){ const el = $('#issueBox'); if (!el) return;
+  el.innerHTML = S.issues.map(x => `<div class="card" style="border-left:6px solid var(--red);background:#fff6f5"><div class="row"><b>🚨 ${esc(ISSUE_NAME[x.type] || x.type)} – ${esc(x.name)}</b><span class="muted">${fmtDT(x.at)}</span></div>
+    ${x.vehicleNo ? `<div><b>${esc(x.vehicleNo)}</b></div>` : ''}${x.note ? `<div>${esc(x.note)}</div>` : ''}
+    <div class="acts">${x.photoCount ? `<button class="btn sm ghost" data-is="photos" data-id="${x.id}">Show photos (${x.photoCount})</button>` : ''}
+      ${x.loc && x.loc.lat ? `<a class="btn sm ghost" href="${mapLink(x.loc)}" target="_blank" rel="noopener">Map</a>` : ''}
+      ${userById(x.driverId) ? `<a class="btn sm ghost" href="tel:${esc(userById(x.driverId).phone)}">Call</a>` : ''}
+      <button class="btn sm green" data-is="resolve" data-id="${x.id}">✓ Resolved</button></div><div class="photos" id="isph-${x.id}"></div></div>`).join(''); }
 function buildDailyText(){ const t = today(), js = S.jobs.filter(j => j.day === t && j.status !== 'cancelled');
   const ds = S.drivers.filter(d => d.active !== false);
   const on = ds.filter(d => S.att[d.id]).length, off = ds.filter(d => !S.att[d.id]);
   const done = js.filter(j => j.status === 'delivered'), prog = js.filter(j => ACTIVE.includes(j.status));
   const late = S.jobs.filter(j => isLate(j) && (j.day === t || ACTIVE.includes(j.status)));
   const idle = ds.map(d => ({d, i:idleOf(d)})).filter(x => x.i);
-  const rated = done.filter(j => j.rating); const avg = rated.length ? (rated.reduce((s,j)=>s+j.rating,0)/rated.length).toFixed(1) : '-';
+  const rated = done.filter(j => ratingOf(j)); const avg = rated.length ? (rated.reduce((s,j)=>s+ratingOf(j),0)/rated.length).toFixed(1) : '-';
   const lines = [`*${COMPANY} – Driver report ${new Date().toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})}*`, '',
     `Drivers on duty: ${on} / ${ds.length}`, `Jobs today: ${js.length} | Delivered: ${done.length} | In progress: ${prog.length}`,
     `Short jobs: ${js.filter(j=>j.dist!=='long').length} | Long jobs: ${js.filter(j=>j.dist==='long').length}`,
@@ -563,13 +622,20 @@ function buildDailyText(){ const t = today(), js = S.jobs.filter(j => j.day === 
   if (per.length) lines.push('', '*Delivered by driver:*', ...per.map(([n,c]) => `• ${n}: ${c}`));
   return lines.join('\n'); }
 
-function fillDriverSelect(){ const sel = $('#jDriver'); if (!sel) return; const v = sel.value;
+function fillDriverSelect(){ renderSuggest(); const sel = $('#jDriver'); if (!sel) return; const v = sel.value;
   const ds = S.drivers.filter(d => d.active !== false).map(d => { const tj = S.jobs.filter(j => j.driverId === d.id && j.day === today() && j.status !== 'cancelled');
     return { d, st:driverState(d), sh:tj.filter(j => j.dist !== 'long').length, lg:tj.filter(j => j.dist === 'long').length }; })
     .sort((a,b) => ((a.st.k === 'off' || a.st.k === 'out') - (b.st.k === 'off' || b.st.k === 'out')) || (a.lg - b.lg) || (a.sh - b.sh));
   sel.innerHTML = '<option value="">Select driver</option>' + ds.map(({d, st, sh, lg}) =>
     `<option value="${d.id}">${st.k === 'off' || st.k === 'out' ? '⛔ ' : '✅ '}${esc(d.name)} – ${esc(st.t)} · today ${sh} short / ${lg} long</option>`).join('');
   sel.value = v; }
+function nearestFree(ll){ if (!ll) return [];
+  return S.drivers.filter(d => d.active !== false && driverState(d).k === 'free' && d.lastLoc && d.lastLoc.lat)
+    .map(d => ({ d, m: distM(ll, d.lastLoc) })).sort((a,b) => a.m - b.m).slice(0, 3); }
+function nearestHtml(ll, small){ if (!ll) return small ? '' : '<div class="muted" style="margin-top:6px">📍 Enter Pickup GPS to see the nearest free drivers.</div>';
+  const n = nearestFree(ll); if (!n.length) return `<div class="muted" style="margin-top:6px">No free driver on duty right now.</div>`;
+  return `<div style="margin-top:6px;font-size:13px;width:100%">🧭 Nearest free: ${n.map(({d, m}) => small ? `<b>${esc(d.name)}</b> ${kmTxt(m)}` : `<button type="button" class="btn sm ghost" data-pick="${d.id}">${esc(d.name)} · ${kmTxt(m)} · seen ${ago(d.lastLoc.at)}</button>`).join(small ? ', ' : ' ')}</div>`; }
+function renderSuggest(){ const el = $('#jSug'); if (el) el.innerHTML = nearestHtml(parseLL(($('#jPLL')||{}).value)); }
 function directOk(d, j){ const a = S.att[d.id]; if (a && a.status === 'in') return { ok:true, direct:false };
   return confirm(`${d.name} has NOT checked in today.\n\nJobs can only be given to checked-in drivers.\nAllow DIRECT START for this job? (only for early / long pickups – he must check in at the pickup place${j && j.pickupLL ? '' : '; add Pickup GPS for this'})`) ? { ok:true, direct:true } : { ok:false }; }
 async function createJob(ev){ ev.preventDefault(); const btn = $('#jBtn'), msg = $('#jMsg');
@@ -607,7 +673,8 @@ async function jobAction(e){ if (e.target.tagName === 'IMG') { e.target.classLis
   const j = S.jobs.find(x => x.id === b.dataset.id); if (!j) return;
   if (b.dataset.act === 'cancel') { if (!confirm(`Cancel job ${j.vehicleNo}?`)) return;
     try { await updateDoc(doc(db,'jobs',j.id), {status:'cancelled', cancelledAt:serverTimestamp(), cancelledBy:S.me.name}); } catch(err) { alert(friendly(err)); } }
-  if (b.dataset.act === 'photos') showPhotos(document.getElementById('ph-'+j.id), 'jobId', j.id, b); }
+  if (b.dataset.act === 'photos') showPhotos(document.getElementById('ph-'+j.id), 'jobId', j.id, b);
+  if (b.dataset.act === 'mkrate') { try { await updateDoc(doc(db,'jobs',j.id), { rateKey: rndKey() }); } catch(err) { alert(friendly(err)); } } }
 async function jobChange(e){ const s = e.target; if (s.dataset.act !== 'assign' || !s.value) return;
   const d = S.drivers.find(x => x.id === s.value), j = S.jobs.find(x => x.id === s.dataset.id);
   if (!d || !j) { s.value = ''; return; }
@@ -630,6 +697,39 @@ async function createUserForm(ev){ ev.preventDefault(); const btn = $('#uBtn'), 
   } catch(e) { msg.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   if (sec) deleteApp(sec).catch(()=>{});
   busy(btn, false); }
+/* ----- Telegram alerts ----- */
+function fillTg(){ if (!$('#tgTok') || !S.tg) return; if (!$('#tgTok').value) $('#tgTok').value = S.tg.token || ''; if (!$('#tgChats').value) $('#tgChats').value = (S.tg.chats || []).join(', '); $('#tgOn').checked = !!S.tg.on; }
+function tgReady(){ return S.tg && S.tg.on && S.tg.token && (S.tg.chats || []).length; }
+function tgState(){ const el = $('#tgState'); if (el) el.innerHTML = tgReady() ? '🔔 Telegram alerts ON – keep this screen open' : '🔕 Telegram alerts off (Users tab)'; }
+function sendTG(text){ const t = S.tg && S.tg.token; if (!t) return;
+  (S.tg.chats || []).forEach(c => fetch(`https://api.telegram.org/bot${t}/sendMessage`, { method:'POST', mode:'no-cors',
+    body:new URLSearchParams({ chat_id:String(c), text, parse_mode:'HTML', disable_web_page_preview:'true' }) }).catch(() => {})); }
+async function tgFind(){ const t = $('#tgTok').value.trim(), msg = $('#tgMsg'); if (!t) { msg.innerHTML = '<div class="err">Paste the bot token first.</div>'; return; }
+  try { const r = await (await fetch(`https://api.telegram.org/bot${t}/getUpdates`)).json();
+    const seen = {}; (r.result || []).forEach(u => { const c = (u.message || u.my_chat_member || {}).chat; if (c) seen[c.id] = c.first_name || c.title || c.username || c.id; });
+    const ids = Object.keys(seen); if (!ids.length) { msg.innerHTML = '<div class="warn">No one found. Ask superior / HR to open the bot and press START (or send "hi"), then try again.</div>'; return; }
+    $('#tgChats').value = ids.join(', '); msg.innerHTML = `<div class="ok">Found: ${ids.map(i => esc(seen[i]) + ' (' + esc(i) + ')').join(', ')}. Now tap Save.</div>`;
+  } catch(e) { msg.innerHTML = `<div class="warn">Could not read automatically. Open this in a new tab and copy the numbers after "chat":{"id": → <br><a href="https://api.telegram.org/bot${esc(t)}/getUpdates" target="_blank" rel="noopener">getUpdates link</a></div>`; } }
+async function tgSave(){ const msg = $('#tgMsg'); const chats = $('#tgChats').value.split(/[\s,]+/).map(x => x.trim()).filter(Boolean);
+  try { await setDoc(doc(db,'config','telegram'), { token:$('#tgTok').value.trim(), chats, on:$('#tgOn').checked, by:S.me.name, at:serverTimestamp() });
+    msg.innerHTML = '<div class="ok">Saved.</div>'; } catch(e) { msg.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; } }
+let alertTimer = null;
+function queueAlerts(){ clearTimeout(alertTimer); alertTimer = setTimeout(runAlerts, 4000); }
+function sendAlert(key, text){ if (S.sentKeys.has(key)) return; S.sentKeys.add(key);
+  setDoc(doc(db,'alerts',key), { text, at:serverTimestamp(), by:S.me.name }).then(() => sendTG(text)).catch(() => {}); }
+function runAlerts(){ if (!tgReady() || !S.me || S.me.role !== 'admin') return; const T = today();
+  S.drivers.filter(d => d.active !== false).forEach(d => { const i = idleOf(d); if (!i) return; const l = d.lastLoc, j = activeJobOf(d.id);
+    if (i.kind === 'still') sendAlert(`idle_${d.id}_${toDate(l.since).getTime()}`, `⚠️ <b>${esc(d.name)}</b> – same place for ${dur(i.m)} (since ${fmtTime(i.since)})${j ? '\nJob: ' + esc(j.vehicleNo) : ''}\n📍 ${mapLink(l)}`);
+    else sendAlert(`stale_${d.id}_${toDate(l.at) ? toDate(l.at).getTime() : T}`, `📵 <b>${esc(d.name)}</b> – no location update for ${dur(i.m)} (app closed / internet off)${j ? '\nJob: ' + esc(j.vehicleNo) : ''}\nLast place: ${mapLink(l)}`); });
+  S.jobs.forEach(j => { const drv = esc(j.driverName || 'no driver');
+    if (j.status === 'started') { const l = leg(j,'pickup'); if (l && l.late) sendAlert(`dly_${j.id}_p`, `🐢 <b>${drv}</b> – ${esc(j.vehicleNo)}: ${j.startFromHome ? 'home' : 'start'} → pickup taking ${dur(l.act)} (expected ~${dur(l.exp)})`); }
+    if (j.status === 'picked') { const l = leg(j,'drop'); if (l && l.late) sendAlert(`dly_${j.id}_d`, `🐢 <b>${drv}</b> – ${esc(j.vehicleNo)}: pickup → drop taking ${dur(l.act)} (expected ~${dur(l.exp)})`); }
+    if ((j.status === 'assigned' || j.status === 'started') && pickupLate(j)) sendAlert(`lpk_${j.id}`, `🚩 ${esc(j.vehicleNo)} – pickup time ${fmtTime(j.pickupAt)} passed, not picked yet (Driver: ${drv})`);
+    if (ACTIVE.includes(j.status) && isLate(j)) sendAlert(`late_${j.id}`, `⏰ ${esc(j.vehicleNo)} – deliver-by ${fmtTime(j.dueAt)} passed (Driver: ${drv})`);
+    if (j.status === 'requested' && toDate(j.createdAt) && mins(Date.now() - toDate(j.createdAt)) >= 10) sendAlert(`req_${j.id}`, `📝 Branch request not assigned for 10+ min – ${esc(j.vehicleNo)} from ${esc(j.requestedByName || '')}`);
+    const r = S.ratings[j.id]; if (r && r.rating <= 2) sendAlert(`rate_${j.id}`, `⭐ Customer rated <b>${r.rating}/5</b> – ${esc(j.vehicleNo)} (Driver: ${drv})${r.comment ? '\n"' + esc(r.comment) + '"' : ''}`); });
+  S.issues.forEach(x => sendAlert(`issue_${x.id}`, `🚨 <b>${esc(ISSUE_NAME[x.type] || x.type)}</b> – ${esc(x.name)}${x.vehicleNo ? ' – ' + esc(x.vehicleNo) : ''}${x.note ? '\n' + esc(x.note) : ''}${x.loc && x.loc.lat ? '\n📍 ' + mapLink(x.loc) : ''}\nOpen the admin app to see photos.`)); }
+setInterval(runAlerts, 60000);
 function renderPlaces(){ const el = $('#plList'); if (!el) return;
   el.innerHTML = S.places.length ? S.places.map(p => `<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><span>📍 <b>${esc(p.name)}</b> <span class="muted">${esc(llTxt(p))} · ${esc(p.radius)} m</span></span>
     <span class="acts" style="margin:0"><a class="btn sm ghost" href="${mapLink(p)}" target="_blank" rel="noopener">Map</a><button class="btn sm red" data-pl="${p.id}">Remove</button></span></div>`).join('')
@@ -699,7 +799,9 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
   busy(btn, true, 'Loading…');
   try {
     const rng = c => getDocs(query(collection(db,c), where(c === 'jobs' ? 'day' : 'date','>=',f), where(c === 'jobs' ? 'day' : 'date','<=',t)));
-    const [as, js, ev, ex] = await Promise.all([rng('attendance'), rng('jobs'), rng('events'), rng('expenses')]);
+    const [as, js, ev, ex, rt] = await Promise.all([rng('attendance'), rng('jobs'), rng('events'), rng('expenses'),
+      getDocs(query(collection(db,'ratings'), where('at','>=',Timestamp.fromDate(new Date(f + 'T00:00:00')))))]);
+    rt.docs.forEach(d => S.ratings[d.id] = d.data());
     const att = as.docs.map(d => d.data()).sort((a,b) => (a.date+a.name).localeCompare(b.date+b.name));
     const jobs = js.docs.map(d => ({id:d.id, ...d.data()})).filter(j => j.driverId).sort((a,b) => (a.day+a.driverName).localeCompare(b.day+b.driverName));
     const evs = ev.docs.map(d => d.data()), exps = ex.docs.map(d => d.data());
@@ -714,7 +816,7 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
     att.forEach(a => { const s = sum[a.driverId] ||= mk(a.name); s.days++; s.hrs += hrs(a) || 0; s.chrs += cnt(a) || 0; if (a.outAway) s.away++; if (a.direct) s.direct++; });
     jobs.forEach(j => { const s = sum[j.driverId] ||= mk(j.driverName); if (j.status !== 'cancelled') { s.jobs++; if (j.dist === 'long') s.lg++; else s.sh++; } if (j.status === 'delivered') s.gkm += tripKm(j) || 0;
       ['pickup','drop'].forEach(w => { const l = leg(j, w); if (l && l.done && l.late) { s.dly++; s.dlyMin += l.delay; } }); if (pickupLate(j) && j.pickedAt) s.lpk++;
-      if (j.status === 'delivered') { s.done++; s.km += km(j) || 0; if (j.dueAt) { s.dueN++; if (!isLate(j)) s.onTime++; } if (j.rating) { s.rSum += j.rating; s.rN++; } } });
+      if (j.status === 'delivered') { s.done++; s.km += km(j) || 0; if (j.dueAt) { s.dueN++; if (!isLate(j)) s.onTime++; } if (ratingOf(j)) { s.rSum += ratingOf(j); s.rN++; } } });
     evs.forEach(e => { const s = sum[e.driverId] ||= mk(e.name); s.idle++; s.idleMin += e.mins || 0; });
     exps.forEach(x => { if (x.status === 'approved') { const s = sum[x.driverId] ||= mk(x.name); s.exp += x.amount || 0; } });
     const rows = Object.values(sum).map(s => { const otp = s.dueN ? Math.round(s.onTime*100/s.dueN) : null, avg = s.rN ? s.rSum/s.rN : null;
@@ -735,7 +837,7 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
       <p class="muted">Counted hrs: if check-out is away from office (e.g. from home at night), work ends at last delivery + ${BACK_TO_OFFICE_MIN} min.</p></div>
       <div class="card"><h3>Jobs</h3><div class="scroll"><table>
       <thead><tr><th>Date</th><th>Driver</th><th>Vehicle</th><th>Type</th><th>From → To</th><th>Distance</th><th>Status</th><th>Pickup time</th><th>Started</th><th>Picked</th><th>To pickup (actual / expected)</th><th>To drop (actual / expected)</th><th>Delivered</th><th>Rating</th><th class="n">Trip km</th></tr></thead>
-      <tbody>${jobs.map(j => `<tr><td>${esc(j.day)}</td><td>${esc(j.driverName)}</td><td>${esc(j.vehicleNo)}</td><td>${esc(j.type)}</td><td>${esc(j.from)} → ${esc(j.to)}</td><td>${j.dist ? `<span class="badge b-${j.dist}">${j.dist === 'long' ? 'Long' : 'Short'}</span>` : ''}</td><td>${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></td><td class="${pickupLate(j) ? 'red-txt' : ''}">${fmtDT(j.pickupAt)}</td><td>${fmtTime(j.startedAt)}${j.startFromHome ? ' 🏠' : ''}</td><td>${fmtTime(j.pickedAt)}</td>${['pickup','drop'].map(w => { const l = leg(j, w); return `<td class="${l && l.late ? 'red-txt' : ''}">${l && l.done ? dur(l.act) + ' / ' + (l.exp != null ? '~' + dur(l.exp) : '?') + (l.late ? ' ⚠️' : '') : ''}</td>`; }).join('')}<td>${fmtDT(j.deliveredAt)}</td><td class="starline">${stars(j.rating)}</td><td class="n">${tripKm(j) ?? ''}</td></tr>`).join('') || '<tr><td colspan="15" class="muted">No jobs.</td></tr>'}</tbody></table></div></div>`;
+      <tbody>${jobs.map(j => `<tr><td>${esc(j.day)}</td><td>${esc(j.driverName)}</td><td>${esc(j.vehicleNo)}</td><td>${esc(j.type)}</td><td>${esc(j.from)} → ${esc(j.to)}</td><td>${j.dist ? `<span class="badge b-${j.dist}">${j.dist === 'long' ? 'Long' : 'Short'}</span>` : ''}</td><td>${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></td><td class="${pickupLate(j) ? 'red-txt' : ''}">${fmtDT(j.pickupAt)}</td><td>${fmtTime(j.startedAt)}${j.startFromHome ? ' 🏠' : ''}</td><td>${fmtTime(j.pickedAt)}</td>${['pickup','drop'].map(w => { const l = leg(j, w); return `<td class="${l && l.late ? 'red-txt' : ''}">${l && l.done ? dur(l.act) + ' / ' + (l.exp != null ? '~' + dur(l.exp) : '?') + (l.late ? ' ⚠️' : '') : ''}</td>`; }).join('')}<td>${fmtDT(j.deliveredAt)}</td><td class="starline">${stars(ratingOf(j))}</td><td class="n">${tripKm(j) ?? ''}</td></tr>`).join('') || '<tr><td colspan="15" class="muted">No jobs.</td></tr>'}</tbody></table></div></div>`;
     $('#rCsv').disabled = false;
   } catch(e) { out.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   busy(btn, false); }
@@ -744,7 +846,7 @@ function downloadReportCsv(){ const r = S.rep; if (!r) return;
     ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.dly, x.dlyMin, x.lpk, x.days, x.hrs.toFixed(1), x.chrs.toFixed(1), x.away, x.direct, x.sh, x.lg, Math.round(x.gkm), x.exp]), [],
     ['ATTENDANCE'], ['Date','Driver','In','Check-in place','Out','Check-out place','Away from office','Claimed hrs','Counted hrs'], ...r.att.map(a => [a.date, a.name, fmtTime(a.inAt), a.inPlace, fmtTime(a.outAt), a.outPlace, a.outAway ? 'YES ' + kmTxt(a.outDist) : '', r.hrs(a) != null ? r.hrs(a).toFixed(1) : '', r.cnt(a) != null ? r.cnt(a).toFixed(1) : '']), [],
     ['JOBS'], ['Date','Driver','Vehicle','Model','Type','Distance','From','To','Customer','Status','Late','Due','Pickup time','Started','Started from home','Picked','To pickup min','Expected min','To drop min','Expected min','Delivered','Received by','Rating','Feedback','Pickup KM','Drop KM','Trip km'],
-    ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, DIST_NAME[j.dist] || '', j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtDT(j.pickupAt), fmtTime(j.startedAt), j.startFromHome ? 'Yes' : '', fmtTime(j.pickedAt), ...['pickup','drop'].flatMap(w => { const l = leg(j, w); return l && l.done ? [l.act, l.exp ?? ''] : ['', '']; }), fmtDT(j.deliveredAt), j.receivedBy, j.rating, j.feedback, j.pickKm ?? '', j.dropKm ?? '', tripKm(j) ?? ''])],
+    ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, DIST_NAME[j.dist] || '', j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtDT(j.pickupAt), fmtTime(j.startedAt), j.startFromHome ? 'Yes' : '', fmtTime(j.pickedAt), ...['pickup','drop'].flatMap(w => { const l = leg(j, w); return l && l.done ? [l.act, l.exp ?? ''] : ['', '']; }), fmtDT(j.deliveredAt), j.receivedBy, ratingOf(j), commentOf(j), j.pickKm ?? '', j.dropKm ?? '', tripKm(j) ?? ''])],
     `driver-report_${r.f}_to_${r.t}.csv`); }
 
 /* ======================= BRANCH ======================= */
@@ -776,7 +878,13 @@ function startDriver(){
   <nav class="tabs"><button data-d="jobs" class="on">என் வேலைகள்</button><button data-d="exp">என் செலவுகள்</button></nav>
   <main>
     <div id="dToday"></div>
-    <section class="tab on" id="d-jobs"><div id="dJobs"></div><h3 class="sec">இன்னைக்கு முடிஞ்ச வேலைகள்</h3><div id="dDone"></div>
+    <section class="tab on" id="d-jobs"><div id="dJobs"></div><details class="card" style="border-left:6px solid var(--red)"><summary style="color:var(--red)">🚨 பிரச்சனை சொல்ல (Accident / Scratch / Puncture)</summary>
+        <label for="isType">என்ன பிரச்சனை</label><select id="isType">${ISSUE_TYPES.map(([k,t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        <label for="isJob">எந்த வண்டி</label><select id="isJob"></select>
+        <label for="isNote">விவரம்</label><textarea id="isNote" placeholder="என்ன ஆச்சு, எங்க"></textarea>
+        <label class="photo-btn">📷 Photo எடுங்க (3 வரை)<input type="file" accept="image/*" capture="environment" id="isPh"></label>
+        <div class="photos" id="isPrev"></div><div id="isMsg"></div><button class="btn big red" id="isBtn">🚨 அனுப்பு (Send)</button></details>
+      <h3 class="sec">இன்னைக்கு முடிஞ்ச வேலைகள்</h3><div id="dDone"></div>
       <details class="card"><summary>Google Maps location ON-ஆ வைங்க</summary><ol class="howto">
         <li>Google Maps → உங்க photo → <b>Location sharing</b> → SGA Gmail-க்கு share <b>ON</b>-ஆ இருக்கணும் (<b>Until you turn this off</b>).</li>
         <li><b>Battery saver OFF</b> பண்ணுங்க. Mobile data, Location எப்போதும் ON.</li></ol></details></section>
@@ -804,6 +912,11 @@ function startDriver(){
   $('#xBill').onchange = e => { const f = e.target.files[0]; if (!f) return; if (S.bill) URL.revokeObjectURL(S.bill.url); S.bill = { file:f, url:URL.createObjectURL(f) };
     $('#xBillPrev').innerHTML = `<img class="preview" src="${S.bill.url}" alt="Bill photo">`; $('#xBillLbl').firstChild.textContent = '📷 Bill photo ரெடி ✓ (மாத்த தொடுங்க)'; };
   $('#xBtn').onclick = saveExpense;
+  $('#isPh').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const age = mins(Date.now() - (f.lastModified || Date.now()));
+    if (age > PHOTO_MAX_AGE_MIN) { $('#isMsg').innerHTML = '<div class="err">பழைய photo. இப்போ camera-ல எடுங்க.</div>'; return; }
+    if (S.isPhotos.length >= 3) S.isPhotos.shift(); S.isPhotos.push({ file:f, url:URL.createObjectURL(f), takenAt:new Date(f.lastModified || Date.now()) });
+    $('#isMsg').innerHTML = ''; $('#isPrev').innerHTML = S.isPhotos.map(p => `<img src="${p.url}" alt="Problem photo">`).join(''); };
+  $('#isBtn').onclick = sendIssue;
   const uid = S.me.id;
   S.unsubs.push(onSnapshot(collection(db,'places'), snap => { S.places = snap.docs.map(d => ({id:d.id, ...d.data()})); }, e => console.error(e)));
   S.unsubs.push(onSnapshot(doc(db,'attendance', uid + '_' + today()), s => { S.myAtt = s.exists() ? s.data() : null; renderToday(); renderMyJobs(); }, e => console.error(e)));
@@ -870,15 +983,15 @@ function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty =
        <div class="box"><b>ஒப்படைச்சதை tick பண்ணுங்க</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(TA_CHECK[c] || c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>
        <div class="box"><label for="rcv-${j.id}">வாங்கியவர் பெயர் *</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || (cust ? j.customer || '' : ''))}">
          <label>வாங்கியவர் கையெழுத்து * (விரலால் கீழே போடச் சொல்லுங்க)</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
-         <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">கையெழுத்து அழி</button></div>
-         ${cust ? `<label>Customer மதிப்பீடு (நட்சத்திரம் தொடுங்க)</label><div class="stars">${[1,2,3,4,5].map(n => `<button type="button" class="${n <= r ? 'on' : ''}" data-act="rate" data-id="${j.id}" data-n="${n}" aria-label="${n} star">★</button>`).join('')}</div>
-         <label for="fbk-${j.id}">Customer கருத்து (இருந்தா)</label><input id="fbk-${j.id}" data-id="${j.id}" data-f="fbk" value="${esc(S.fbk[j.id]||'')}">` : ''}</div>
+         <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">கையெழுத்து அழி</button></div></div>
+       <div class="muted" style="margin-top:8px">⭐ Delivered அழுத்தின பிறகு, customer-க்கு rating link அனுப்ப button வரும் (இன்னைக்கு முடிஞ்ச வேலைகள்-ல).</div>
        <div id="m-${j.id}"></div><button class="btn big green" data-act="delivered" data-id="${j.id}">✓ ஒப்படைச்சாச்சு (Delivered)</button>`; }
     return jobCard(j, 'driver').replace(/<\/div>$/, act + '</div>'); }).join('')
     : '<div class="card muted">இப்போ வேலை இல்ல. புது வேலை வந்தா இங்க தானா தெரியும்.</div>';
   el.querySelectorAll('canvas.sig').forEach(initSig);
   if (!onDuty && S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) startWatch();
-  const dn = $('#dDone'); if (dn) dn.innerHTML = S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.from)} → ${esc(j.to)} ${j.rating ? '<span class="starline">' + stars(j.rating) + '</span>' : ''}</div></div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>'; }
+  const dn = $('#dDone'); if (dn) dn.innerHTML = S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.from)} → ${esc(j.to)}</div>
+      ${j.custPhone && j.rateKey ? `<div class="acts"><a class="btn sm wa" href="${waLink(j.custPhone, rateMsg(j))}" target="_blank" rel="noopener">⭐ Customer-க்கு rating link அனுப்பு</a></div>` : ''}</div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>'; }
 function initSig(cv){ const id = cv.dataset.id, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w*dpr; cv.height = h*dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#fff'; c.fillRect(0,0,w,h);
   c.lineWidth = 2.5; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#111';
@@ -929,7 +1042,7 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
         b.textContent = 'கையெழுத்து அனுப்புது…';
         await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step:'signature', data:S.sig[j.id], at:serverTimestamp(), loc:pos });
         Object.assign(upd, { deliveredAt:serverTimestamp(), dropLoc:pos, dropPhoto:true, signature:true, checklist:S.chk[j.id] || {},
-          receivedBy:(S.rcv[j.id] || j.customer || '').trim(), rating:S.rate[j.id] || null, feedback:(S.fbk[j.id] || '').trim() });
+          receivedBy:(S.rcv[j.id] || j.customer || '').trim(), rateKey: rndKey() });
         if (kmv != null) upd.dropKm = kmv; } }
     await updateDoc(doc(db,'jobs',j.id), upd);
     Object.values(fs).forEach(f => URL.revokeObjectURL(f.url)); delete S.files[j.id]; delete S.kms[j.id];
@@ -938,8 +1051,21 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
   } catch(err) { if (msg) msg.innerHTML = `<div class="err">${esc(friendly(err))}</div>`; busy(b, false); } }
 
 /* expenses (driver) */
-function fillExpJobs(){ const sel = $('#xJob'); if (!sel) return; const v = sel.value; const js = [...S.myActive, ...S.myToday];
-  sel.innerHTML = '<option value="">— எந்த வண்டியும் இல்ல —</option>' + js.map(j => `<option value="${j.id}">${esc(j.vehicleNo)} (${esc(j.to)})</option>`).join(''); sel.value = v; }
+function fillExpJobs(){ const js = [...S.myActive, ...S.myToday];
+  ['#xJob','#isJob'].forEach(id => { const sel = $(id); if (!sel) return; const v = sel.value;
+    sel.innerHTML = '<option value="">— எந்த வண்டியும் இல்ல —</option>' + js.map(j => `<option value="${j.id}">${esc(j.vehicleNo)} (${esc(j.to)})</option>`).join(''); sel.value = v; }); }
+async function sendIssue(){ const btn = $('#isBtn'), msg = $('#isMsg'), type = $('#isType').value, note = $('#isNote').value.trim();
+  if (!note && !S.isPhotos.length) { msg.innerHTML = '<div class="err">விவரம் அல்லது photo போடுங்க.</div>'; return; }
+  const jid = $('#isJob').value, job = [...S.myActive, ...S.myToday].find(j => j.id === jid);
+  busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
+  try { const ref = await addDoc(collection(db,'issues'), { driverId:S.me.id, name:S.me.name, type, jobId:jid || null, vehicleNo: job ? job.vehicleNo : '', note, loc:pos, status:'open', photoCount:S.isPhotos.length, at:serverTimestamp() });
+    let n = 0; for (const p of S.isPhotos) { n++; btn.textContent = `Photo அனுப்புது ${n}/${S.isPhotos.length}…`;
+      const data = await compress(p.file, 900, 0.6, [`${ISSUE_NAME[type]} · ${job ? job.vehicleNo : ''}`, `${p.takenAt.toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${S.me.name}`, pos ? `GPS ${pos.lat}, ${pos.lng}` : 'GPS: not available']);
+      await addDoc(collection(db,'photos'), { issueId:ref.id, driverId:S.me.id, step:'issue', data, at:serverTimestamp() }); URL.revokeObjectURL(p.url); }
+    S.isPhotos = []; $('#isPrev').innerHTML = ''; $('#isNote').value = '';
+    msg.innerHTML = '<div class="ok">அனுப்பியாச்சு ✓ Admin-க்கு தெரியும். தேவைப்பட்டா call பண்ணுவாங்க.</div>';
+  } catch(e) { msg.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
+  busy(btn, false); }
 async function saveExpense(){ const btn = $('#xBtn'), msg = $('#xMsg'), amt = Number($('#xAmt').value), date = $('#xDate').value;
   if (!amt || amt <= 0) { msg.innerHTML = '<div class="err">தொகை போடுங்க.</div>'; return; }
   if (!date || date > today()) { msg.innerHTML = '<div class="err">தேதியை சரி பாருங்க.</div>'; return; }
