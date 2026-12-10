@@ -152,7 +152,8 @@ const COMPANY = 'SGA Group';
 const PHOTO_MAX_AGE_MIN = 10;
 const LOC_EVERY_MIN = 2;      // driver location update interval (saves free Firebase quota)
 const CHECKIN_RADIUS_M = 300;   // default distance allowed from an office/branch for check-in
-const PICKUP_RADIUS_M = 500;    // direct start must be this close to the job's pickup pin
+const PICKUP_RADIUS_M = 500; 
+const HOME_RADIUS_M = 500;      // "leaving home" must be pressed this close to the driver's saved home GPS   // direct start must be this close to the job's pickup pin
 const BACK_TO_OFFICE_MIN = 60;  // if check-out is away from office, work ends at last delivery + this
 const AVG_SPEED_KMPH = 25;      // average road speed used to estimate travel time
 const ROAD_FACTOR = 1.4;        // road distance ≈ straight distance × this
@@ -362,6 +363,7 @@ function jobCard(j, mode){
    ${j.status !== 'requested' && j.status !== 'cancelled' ? `<ul class="steps">${steps.map(([t, ts, loc], i) => `<li class="${i <= doneIdx ? 'done' : ''}">${t}${ts ? ' – ' + fmtDT(ts) : ''}${loc && loc.lat && mode === 'admin' ? ` · <a href="${mapLink(loc)}" target="_blank" rel="noopener">map</a>` : ''}</li>`).join('')}</ul>` : ''}
    ${j.status === 'delivered' && (j.receivedBy || ratingOf(j)) ? `<div style="margin-top:6px;font-size:14px">Received by <b>${esc(j.receivedBy||'')}</b> ${ratingOf(j) ? `· Customer rating <span class="starline">${stars(ratingOf(j))}</span>` : (mode === 'admin' && j.rateKey ? '<span class="muted">· rating not given yet</span>' : '')}${commentOf(j) ? `<br><span class="muted">"${esc(commentOf(j))}"</span>` : ''}</div>` : ''}
    ${chk.length ? `<div class="muted">Handed over: ${chk.map(esc).join(', ')}</div>` : ''}
+   ${mode === 'admin' && j.startFromHome ? (j.fromHome === false ? `<div class="red-txt" style="font-size:13px;margin-top:4px">🏠 Left NOT from home – ${kmTxt(j.homeDist)} away · ${fmtTime(j.startedAt)}${j.startLoc && j.startLoc.lat ? ` · <a class="red-txt" href="${mapLink(j.startLoc)}" target="_blank" rel="noopener">where</a>` : ''}</div>` : j.fromHome ? `<div style="font-size:13px;margin-top:4px;color:var(--green)">🏠 Left from home ✓ ${fmtTime(j.startedAt)}${j.homeDist ? ' (' + kmTxt(j.homeDist) + ')' : ''}</div>` : '') : ''}
    ${mode === 'admin' ? legTxt(leg(j,'pickup'), (j.allowDirect ? 'Home' : 'Start') + ' → pickup') + legTxt(leg(j,'drop'), 'Pickup → drop') : ''}
    ${mode === 'admin' ? adminJobActs(j) : ''}
   </div>`; }
@@ -722,6 +724,7 @@ function runAlerts(){ if (!tgReady() || !S.me || S.me.role !== 'admin') return; 
     if (i.kind === 'still') sendAlert(`idle_${d.id}_${toDate(l.since).getTime()}`, `⚠️ <b>${esc(d.name)}</b> – same place for ${dur(i.m)} (since ${fmtTime(i.since)})${j ? '\nJob: ' + esc(j.vehicleNo) : ''}\n📍 ${mapLink(l)}`);
     else sendAlert(`stale_${d.id}_${toDate(l.at) ? toDate(l.at).getTime() : T}`, `📵 <b>${esc(d.name)}</b> – no location update for ${dur(i.m)} (app closed / internet off)${j ? '\nJob: ' + esc(j.vehicleNo) : ''}\nLast place: ${mapLink(l)}`); });
   S.jobs.forEach(j => { const drv = esc(j.driverName || 'no driver');
+    if (j.startFromHome && j.fromHome === false) sendAlert(`nothome_${j.id}`, `🏠 <b>${drv}</b> – ${esc(j.vehicleNo)}: pressed "leaving home" ${kmTxt(j.homeDist)} away from home at ${fmtTime(j.startedAt)}${j.startLoc && j.startLoc.lat ? '\n📍 ' + mapLink(j.startLoc) : ''}`);
     if (j.status === 'started') { const l = leg(j,'pickup'); if (l && l.late) sendAlert(`dly_${j.id}_p`, `🐢 <b>${drv}</b> – ${esc(j.vehicleNo)}: ${j.startFromHome ? 'home' : 'start'} → pickup taking ${dur(l.act)} (expected ~${dur(l.exp)})`); }
     if (j.status === 'picked') { const l = leg(j,'drop'); if (l && l.late) sendAlert(`dly_${j.id}_d`, `🐢 <b>${drv}</b> – ${esc(j.vehicleNo)}: pickup → drop taking ${dur(l.act)} (expected ~${dur(l.exp)})`); }
     if ((j.status === 'assigned' || j.status === 'started') && pickupLate(j)) sendAlert(`lpk_${j.id}`, `🚩 ${esc(j.vehicleNo)} – pickup time ${fmtTime(j.pickupAt)} passed, not picked yet (Driver: ${drv})`);
@@ -738,13 +741,18 @@ function renderUsers(){ const el = $('#userList'); if (!el) return;
   el.innerHTML = S.users.map(u => `<div class="card"><div class="row"><b>${esc(u.name)}</b>
      <span><span class="badge ${u.role==='admin'?'b-picked':u.role==='branch'?'b-requested':'b-started'}">${ROLE_NAME[u.role]||esc(u.role)}</span> ${u.active===false?'<span class="badge b-cancelled">Disabled</span>':''}</span></div>
      <div class="muted">Login: ${esc(u.phone)}${u.branch ? ' · ' + esc(u.branch) : ''}</div>
-     ${u.role==='driver' ? `<label for="gl-${u.id}">Google Maps live link (optional)</label><input id="gl-${u.id}" value="${esc(u.gmapsLink||'')}" placeholder="https://maps.app.goo.gl/...">` : ''}
-     <div class="acts">${u.role==='driver' ? `<button class="btn sm" data-act="link" data-id="${u.id}">Save link</button>` : ''}
+     ${u.role==='driver' ? `<label for="hm-${u.id}">🏠 Home GPS (lat, lng)</label><input id="hm-${u.id}" value="${esc(llTxt(u.home))}" placeholder="11.0186, 77.0700">
+       ${u.home ? `<div class="muted">${u.homeBy === 'driver' ? `<span class="red-txt">Set by driver on ${fmtDT(u.homeAt)} – please verify</span>` : 'Set by admin'} · <a href="${mapLink(u.home)}" target="_blank" rel="noopener">see on map</a></div>` : '<div class="muted">Not set. It will be saved the first time he taps "Leaving home".</div>'}
+       <label for="gl-${u.id}">Google Maps live link (optional)</label><input id="gl-${u.id}" value="${esc(u.gmapsLink||'')}" placeholder="https://maps.app.goo.gl/...">` : ''}
+     <div class="acts">${u.role==='driver' ? `<button class="btn sm" data-act="home" data-id="${u.id}">Save home</button><button class="btn sm" data-act="link" data-id="${u.id}">Save link</button>` : ''}
        ${u.id !== S.me.id ? `<button class="btn sm ${u.active===false?'green':'ghost'}" data-act="toggle" data-id="${u.id}">${u.active===false?'Enable login':'Disable login'}</button>` : ''}</div></div>`).join(''); }
 async function userAction(e){ const b = e.target.closest('[data-act]'); if (!b) return; const u = userById(b.dataset.id); if (!u) return;
   try {
     if (b.dataset.act === 'toggle') { if (!confirm(`${u.active===false?'Enable':'Disable'} login for ${u.name}?`)) return;
       await updateDoc(doc(db,'users',u.id), {active: u.active === false}); }
+    if (b.dataset.act === 'home') { const v = $('#hm-'+u.id).value.trim(), ll = parseLL(v);
+      if (v && !ll) { alert('Enter GPS like 11.0186, 77.0700'); return; }
+      busy(b, true); await updateDoc(doc(db,'users',u.id), { home: ll || null, homeBy:'admin', homeAt:serverTimestamp() }); busy(b, false); b.textContent = 'Saved ✓'; }
     if (b.dataset.act === 'link') { busy(b, true); await updateDoc(doc(db,'users',u.id), {gmapsLink: $('#gl-'+u.id).value.trim()}); busy(b, false); b.textContent = 'Saved ✓'; }
   } catch(err) { alert(friendly(err)); busy(b, false); } }
 async function cleanupPhotos(){ const btn = $('#clBtn'), msg = $('#clMsg');
@@ -811,11 +819,11 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
     const cnt = a => { const i = toDate(a.inAt), o = toDate(a.outAt); if (!i || !o) return null; let end = o;
       if (a.outAway) { const ld = lastDel[a.driverId + '_' + a.date]; end = ld ? new Date(Math.min(o.getTime(), ld.getTime() + BACK_TO_OFFICE_MIN*60000)) : o; }
       return Math.max(0, (end - i)/36e5); };
-    const mk = name => ({name, days:0, hrs:0, chrs:0, away:0, direct:0, jobs:0, done:0, dueN:0, onTime:0, rSum:0, rN:0, idle:0, idleMin:0, km:0, exp:0, sh:0, lg:0, gkm:0, dly:0, dlyMin:0, lpk:0});
+    const mk = name => ({name, days:0, hrs:0, chrs:0, away:0, direct:0, jobs:0, done:0, dueN:0, onTime:0, rSum:0, rN:0, idle:0, idleMin:0, km:0, exp:0, sh:0, lg:0, gkm:0, dly:0, dlyMin:0, lpk:0, nh:0});
     const sum = {}; S.drivers.forEach(d => sum[d.id] = mk(d.name));
     att.forEach(a => { const s = sum[a.driverId] ||= mk(a.name); s.days++; s.hrs += hrs(a) || 0; s.chrs += cnt(a) || 0; if (a.outAway) s.away++; if (a.direct) s.direct++; });
     jobs.forEach(j => { const s = sum[j.driverId] ||= mk(j.driverName); if (j.status !== 'cancelled') { s.jobs++; if (j.dist === 'long') s.lg++; else s.sh++; } if (j.status === 'delivered') s.gkm += tripKm(j) || 0;
-      ['pickup','drop'].forEach(w => { const l = leg(j, w); if (l && l.done && l.late) { s.dly++; s.dlyMin += l.delay; } }); if (pickupLate(j) && j.pickedAt) s.lpk++;
+      ['pickup','drop'].forEach(w => { const l = leg(j, w); if (l && l.done && l.late) { s.dly++; s.dlyMin += l.delay; } }); if (pickupLate(j) && j.pickedAt) s.lpk++; if (j.startFromHome && j.fromHome === false) s.nh++;
       if (j.status === 'delivered') { s.done++; s.km += km(j) || 0; if (j.dueAt) { s.dueN++; if (!isLate(j)) s.onTime++; } if (ratingOf(j)) { s.rSum += ratingOf(j); s.rN++; } } });
     evs.forEach(e => { const s = sum[e.driverId] ||= mk(e.name); s.idle++; s.idleMin += e.mins || 0; });
     exps.forEach(x => { if (x.status === 'approved') { const s = sum[x.driverId] ||= mk(x.name); s.exp += x.amount || 0; } });
@@ -823,8 +831,8 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
       return { ...s, otp, avg, pts: s.done*10 + s.onTime*5 + Math.round((avg||0)*10) - s.idle*5 - s.dly*5 }; }).sort((a,b) => b.pts - a.pts || a.name.localeCompare(b.name));
     S.rep = { f, t, rows, att, jobs, km, hrs, cnt };
     out.innerHTML = `<div class="card"><h3>🏆 Driver ranking (${esc(f)} to ${esc(t)})</h3><div class="scroll"><table>
-      <thead><tr><th>#</th><th>Driver</th><th class="n">Points</th><th class="n">Delivered</th><th class="n">On-time</th><th class="n">Rating</th><th class="n">Idle alerts</th><th class="n">Delayed trips</th><th class="n">Extra travel</th><th class="n">Late pickups</th><th class="n">Days</th><th class="n">Counted hrs</th><th class="n">Away checkouts</th><th class="n">Car KM</th><th class="n">Expenses</th></tr></thead>
-      <tbody>${rows.map((r,i) => `<tr class="${i===0 && r.pts>0 ? 'top' : ''}"><td>${i+1}</td><td>${esc(r.name)}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.done}</td><td class="n">${r.otp != null ? r.otp + '%' : '-'}</td><td class="n">${r.avg != null ? r.avg.toFixed(1) + ' ★' : '-'}</td><td class="n">${r.idle}</td><td class="n ${r.dly ? 'red-txt' : ''}">${r.dly}</td><td class="n">${r.dlyMin ? dur(r.dlyMin) : '-'}</td><td class="n ${r.lpk ? 'red-txt' : ''}">${r.lpk}</td><td class="n">${r.days}</td><td class="n">${r.chrs.toFixed(1)}</td><td class="n ${r.away ? 'red-txt' : ''}">${r.away}</td><td class="n">${Math.round(r.km)}</td><td class="n">${rupee(r.exp)}</td></tr>`).join('')}</tbody></table></div>
+      <thead><tr><th>#</th><th>Driver</th><th class="n">Points</th><th class="n">Delivered</th><th class="n">On-time</th><th class="n">Rating</th><th class="n">Idle alerts</th><th class="n">Delayed trips</th><th class="n">Extra travel</th><th class="n">Late pickups</th><th class="n">Not from home</th><th class="n">Days</th><th class="n">Counted hrs</th><th class="n">Away checkouts</th><th class="n">Car KM</th><th class="n">Expenses</th></tr></thead>
+      <tbody>${rows.map((r,i) => `<tr class="${i===0 && r.pts>0 ? 'top' : ''}"><td>${i+1}</td><td>${esc(r.name)}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.done}</td><td class="n">${r.otp != null ? r.otp + '%' : '-'}</td><td class="n">${r.avg != null ? r.avg.toFixed(1) + ' ★' : '-'}</td><td class="n">${r.idle}</td><td class="n ${r.dly ? 'red-txt' : ''}">${r.dly}</td><td class="n">${r.dlyMin ? dur(r.dlyMin) : '-'}</td><td class="n ${r.lpk ? 'red-txt' : ''}">${r.lpk}</td><td class="n ${r.nh ? 'red-txt' : ''}">${r.nh}</td><td class="n">${r.days}</td><td class="n">${r.chrs.toFixed(1)}</td><td class="n ${r.away ? 'red-txt' : ''}">${r.away}</td><td class="n">${Math.round(r.km)}</td><td class="n">${rupee(r.exp)}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted">Points = Delivered × 10 + On-time deliveries × 5 + Average rating × 10 − Idle alerts × 5 − Delayed trips × 5. Use it for monthly incentive.</p></div>
       <div class="card"><h3>🛣️ Short / Long distance allocation</h3><div class="scroll"><table>
       <thead><tr><th>Driver</th><th class="n">Short (city)</th><th class="n">Long (outstation)</th><th class="n">Long %</th><th class="n">Total jobs</th><th class="n">Trip km (approx)</th></tr></thead>
@@ -837,16 +845,16 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
       <p class="muted">Counted hrs: if check-out is away from office (e.g. from home at night), work ends at last delivery + ${BACK_TO_OFFICE_MIN} min.</p></div>
       <div class="card"><h3>Jobs</h3><div class="scroll"><table>
       <thead><tr><th>Date</th><th>Driver</th><th>Vehicle</th><th>Type</th><th>From → To</th><th>Distance</th><th>Status</th><th>Pickup time</th><th>Started</th><th>Picked</th><th>To pickup (actual / expected)</th><th>To drop (actual / expected)</th><th>Delivered</th><th>Rating</th><th class="n">Trip km</th></tr></thead>
-      <tbody>${jobs.map(j => `<tr><td>${esc(j.day)}</td><td>${esc(j.driverName)}</td><td>${esc(j.vehicleNo)}</td><td>${esc(j.type)}</td><td>${esc(j.from)} → ${esc(j.to)}</td><td>${j.dist ? `<span class="badge b-${j.dist}">${j.dist === 'long' ? 'Long' : 'Short'}</span>` : ''}</td><td>${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></td><td class="${pickupLate(j) ? 'red-txt' : ''}">${fmtDT(j.pickupAt)}</td><td>${fmtTime(j.startedAt)}${j.startFromHome ? ' 🏠' : ''}</td><td>${fmtTime(j.pickedAt)}</td>${['pickup','drop'].map(w => { const l = leg(j, w); return `<td class="${l && l.late ? 'red-txt' : ''}">${l && l.done ? dur(l.act) + ' / ' + (l.exp != null ? '~' + dur(l.exp) : '?') + (l.late ? ' ⚠️' : '') : ''}</td>`; }).join('')}<td>${fmtDT(j.deliveredAt)}</td><td class="starline">${stars(ratingOf(j))}</td><td class="n">${tripKm(j) ?? ''}</td></tr>`).join('') || '<tr><td colspan="15" class="muted">No jobs.</td></tr>'}</tbody></table></div></div>`;
+      <tbody>${jobs.map(j => `<tr><td>${esc(j.day)}</td><td>${esc(j.driverName)}</td><td>${esc(j.vehicleNo)}</td><td>${esc(j.type)}</td><td>${esc(j.from)} → ${esc(j.to)}</td><td>${j.dist ? `<span class="badge b-${j.dist}">${j.dist === 'long' ? 'Long' : 'Short'}</span>` : ''}</td><td>${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]||esc(j.status)}</span></td><td class="${pickupLate(j) ? 'red-txt' : ''}">${fmtDT(j.pickupAt)}</td><td class="${j.fromHome === false ? 'red-txt' : ''}">${fmtTime(j.startedAt)}${j.startFromHome ? (j.fromHome === false ? ' 🏠✗ ' + kmTxt(j.homeDist) : ' 🏠✓') : ''}</td><td>${fmtTime(j.pickedAt)}</td>${['pickup','drop'].map(w => { const l = leg(j, w); return `<td class="${l && l.late ? 'red-txt' : ''}">${l && l.done ? dur(l.act) + ' / ' + (l.exp != null ? '~' + dur(l.exp) : '?') + (l.late ? ' ⚠️' : '') : ''}</td>`; }).join('')}<td>${fmtDT(j.deliveredAt)}</td><td class="starline">${stars(ratingOf(j))}</td><td class="n">${tripKm(j) ?? ''}</td></tr>`).join('') || '<tr><td colspan="15" class="muted">No jobs.</td></tr>'}</tbody></table></div></div>`;
     $('#rCsv').disabled = false;
   } catch(e) { out.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   busy(btn, false); }
 function downloadReportCsv(){ const r = S.rep; if (!r) return;
-  csvDownload([['DRIVER RANKING', r.f + ' to ' + r.t], ['Rank','Driver','Points','Delivered','On-time %','Avg rating','Idle alerts','Idle minutes','Delayed trips','Extra travel min','Late pickups','Days present','Claimed hrs','Counted hrs','Away checkouts','Direct starts','Short jobs','Long jobs','Trip km','Approved expenses'],
-    ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.dly, x.dlyMin, x.lpk, x.days, x.hrs.toFixed(1), x.chrs.toFixed(1), x.away, x.direct, x.sh, x.lg, Math.round(x.gkm), x.exp]), [],
+  csvDownload([['DRIVER RANKING', r.f + ' to ' + r.t], ['Rank','Driver','Points','Delivered','On-time %','Avg rating','Idle alerts','Idle minutes','Delayed trips','Extra travel min','Late pickups','Not from home','Days present','Claimed hrs','Counted hrs','Away checkouts','Direct starts','Short jobs','Long jobs','Trip km','Approved expenses'],
+    ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.dly, x.dlyMin, x.lpk, x.nh, x.days, x.hrs.toFixed(1), x.chrs.toFixed(1), x.away, x.direct, x.sh, x.lg, Math.round(x.gkm), x.exp]), [],
     ['ATTENDANCE'], ['Date','Driver','In','Check-in place','Out','Check-out place','Away from office','Claimed hrs','Counted hrs'], ...r.att.map(a => [a.date, a.name, fmtTime(a.inAt), a.inPlace, fmtTime(a.outAt), a.outPlace, a.outAway ? 'YES ' + kmTxt(a.outDist) : '', r.hrs(a) != null ? r.hrs(a).toFixed(1) : '', r.cnt(a) != null ? r.cnt(a).toFixed(1) : '']), [],
     ['JOBS'], ['Date','Driver','Vehicle','Model','Type','Distance','From','To','Customer','Status','Late','Due','Pickup time','Started','Started from home','Picked','To pickup min','Expected min','To drop min','Expected min','Delivered','Received by','Rating','Feedback','Pickup KM','Drop KM','Trip km'],
-    ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, DIST_NAME[j.dist] || '', j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtDT(j.pickupAt), fmtTime(j.startedAt), j.startFromHome ? 'Yes' : '', fmtTime(j.pickedAt), ...['pickup','drop'].flatMap(w => { const l = leg(j, w); return l && l.done ? [l.act, l.exp ?? ''] : ['', '']; }), fmtDT(j.deliveredAt), j.receivedBy, ratingOf(j), commentOf(j), j.pickKm ?? '', j.dropKm ?? '', tripKm(j) ?? ''])],
+    ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, DIST_NAME[j.dist] || '', j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtDT(j.pickupAt), fmtTime(j.startedAt), j.startFromHome ? (j.fromHome === false ? 'NOT from home ' + kmTxt(j.homeDist) : 'From home') : '', fmtTime(j.pickedAt), ...['pickup','drop'].flatMap(w => { const l = leg(j, w); return l && l.done ? [l.act, l.exp ?? ''] : ['', '']; }), fmtDT(j.deliveredAt), j.receivedBy, ratingOf(j), commentOf(j), j.pickKm ?? '', j.dropKm ?? '', tripKm(j) ?? ''])],
     `driver-report_${r.f}_to_${r.t}.csv`); }
 
 /* ======================= BRANCH ======================= */
@@ -970,8 +978,8 @@ function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty =
   el.innerHTML = S.myActive.length ? S.myActive.map(j => { let act = '';
     const wa = j.custPhone && CUSTOMER_TYPES.includes(j.type) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, S.me.name, S.me.phone))}" target="_blank" rel="noopener">WhatsApp customer-க்கு</a>` : '';
     if (!onDuty && !j.allowDirect) act = '<div class="warn" style="margin-top:10px">முதல்ல மேல <b>Check in</b> பண்ணுங்க.</div>';
-    else if (j.status === 'assigned' && !onDuty) act = `<div class="warn" style="margin-top:10px">🏠 இந்த job-க்கு வீட்டிலிருந்து நேரா pickup-க்கு போகலாம். கிளம்பும்போது கீழே அழுத்துங்க. Pickup இடத்துல வண்டி எடுக்கும்போது Check in தானா ஆகும்.</div><div class="acts">${wa}</div><button class="btn big blue" data-act="started" data-id="${j.id}">🏠 வீட்டிலிருந்து கிளம்புறேன்</button>`;
-    else if (j.status === 'assigned') act = `<div class="acts">${wa}</div><button class="btn big blue" data-act="started" data-id="${j.id}">▶ பயணம் ஆரம்பி (Start)</button>`;
+    else if (j.status === 'assigned' && !onDuty) act = `<div class="warn" style="margin-top:10px">🏠 இந்த job-க்கு வீட்டிலிருந்து நேரா pickup-க்கு போகலாம். கிளம்பும்போது கீழே அழுத்துங்க. Pickup இடத்துல வண்டி எடுக்கும்போது Check in தானா ஆகும்.</div><div class="acts">${wa}</div><div id="m-${j.id}"></div><button class="btn big blue" data-act="started" data-id="${j.id}">🏠 வீட்டிலிருந்து கிளம்புறேன்</button>`;
+    else if (j.status === 'assigned') act = `<div class="acts">${wa}</div><div id="m-${j.id}"></div><button class="btn big blue" data-act="started" data-id="${j.id}">▶ பயணம் ஆரம்பி (Start)</button>`;
     else if (j.status === 'started') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.from, j.pickupLL)}" target="_blank" rel="noopener">🗺️ Pickup இடத்துக்கு வழி</a>${wa}</div>
        <div class="box"><b>Pickup-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">முன், பின் photo-ல <b>number plate</b> தெரியணும். கீறல், அடி இருந்தா அதுவும் தெரியணும்.</div>${sideSlots(j)}
        <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}"></div>
@@ -1020,6 +1028,13 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
     const pos = await getPos(); const upd = { status: act };
     const onDutyNow = S.myAtt && S.myAtt.status === 'in';
     if (act === 'started' && !onDutyNow && !pos) throw new Error('Location OFF. Phone Location ON பண்ணி மறுபடி அழுத்துங்க.');
+    let homeDist = null, fromHome = null;
+    if (act === 'started' && !onDutyNow) {
+      if (S.me.home && S.me.home.lat != null) { homeDist = Math.round(distM(S.me.home, pos)); fromHome = homeDist <= HOME_RADIUS_M + Math.min(pos.acc || 0, 150);
+        if (!fromHome && !confirm(`நீங்க வீட்டுல இல்ல (${kmTxt(homeDist)} தூரம்).\n\nவேற இடத்துல இருந்து கிளம்புறீங்களா? OK அழுத்தினா admin-க்கு "வீட்டிலிருந்து இல்ல" என்று தெரியும்.`)) throw new Error('வீட்டுல இருந்து கிளம்பும்போது அழுத்துங்க.'); }
+      else { // first time: save this place as home
+        await updateDoc(doc(db,'users',S.me.id), { home:{ lat:pos.lat, lng:pos.lng }, homeBy:'driver', homeAt:serverTimestamp() }).catch(() => {});
+        S.me.home = { lat:pos.lat, lng:pos.lng }; homeDist = 0; fromHome = true; } }
     if (act === 'picked' && !onDutyNow) {
       if (!j.allowDirect) throw new Error('முதல்ல Check in பண்ணுங்க.');
       if (!pos) throw new Error('Location OFF. Phone Location ON பண்ணி மறுபடி அழுத்துங்க.');
@@ -1028,7 +1043,7 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
       b.textContent = 'Check in ஆகுது…';
       await setDoc(doc(db,'attendance', S.me.id + '_' + today()), { driverId:S.me.id, name:S.me.name, date:today(), status:'in', inAt:serverTimestamp(), inLoc:pos,
         inPlace:'Direct start – ' + j.vehicleNo + ' pickup', inDist: j.pickupLL ? Math.round(distM(j.pickupLL, pos)) : null, direct:true, leftHomeAt: j.startedAt || null, homeLoc: j.startLoc || null }); }
-    if (act === 'started') { upd.startedAt = serverTimestamp(); upd.startLoc = pos; if (!onDutyNow) upd.startFromHome = true; }
+    if (act === 'started') { upd.startedAt = serverTimestamp(); upd.startLoc = pos; if (!onDutyNow) { upd.startFromHome = true; upd.homeDist = homeDist; upd.fromHome = fromHome; } }
     else { const pre = act === 'picked' ? 'pickup' : 'drop'; let n = 0;
       const stale = SIDES.filter(([k]) => mins(Date.now() - fs[k].takenAt.getTime()) > 60);
       if (stale.length) { stale.forEach(([k]) => { URL.revokeObjectURL(fs[k].url); delete fs[k]; }); renderMyJobs(); throw new Error('சில photo 1 மணி நேரத்துக்கு மேல பழசு. மறுபடி எடுங்க: ' + stale.map(([k]) => TA_SIDE[k]).join(', ')); }
