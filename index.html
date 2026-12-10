@@ -145,6 +145,7 @@ const firebaseConfig = {
 /* ================================================= */
 
 /* ===== SETTINGS YOU CAN CHANGE ===== */
+const STALE_ALERT = false;  // "no location update" alert – OFF because phone lock is normal (use Google Maps sharing for live)
 const IDLE_MIN = 30;        // minutes at one place (or without update) before warning
 const STILL_M = 150;        // metres counted as "same place"
 const PHOTO_KEEP_DAYS = 90; // photo cleanup keeps this many days
@@ -388,7 +389,7 @@ function startAdmin(){
      <div id="issueBox"></div>
      <div class="acts" style="margin:0 0 12px"><button class="btn wa" id="waRep">📤 Send today's report on WhatsApp</button><span id="tgState" class="muted"></span></div>
      <div id="map"></div>
-     <div class="warn" style="margin-bottom:12px">Map shows each driver's last location from the app (check-in, job steps, or while the app is open). <b>Orange</b> = same place or no update for ${IDLE_MIN}+ min. For non-stop tracking use Google Maps location sharing.</div>
+     <div class="warn" style="margin-bottom:12px">Map shows each driver's last location from the app (check-in, job steps, or while the app is open). <b>Orange</b> = same place for ${IDLE_MIN}+ min while the app was open. When the phone is locked the app stops sending location (normal) – for non-stop live tracking use Google Maps location sharing. Delays are still caught from the job step times.</div>
      <div id="liveList"></div>
    </section>
    <section class="tab" id="t-jobs">
@@ -552,7 +553,7 @@ const COLORS = { onjob:'#1a73e8', free:'#0f9d58', out:'#5f6368', off:'#80868b' }
 function idleOf(d){ const a = S.att[d.id], l = d.lastLoc; if (!a || a.status !== 'in' || !l || !l.lat) return null;
   const at = toDate(l.at), since = toDate(l.since);
   const stale = at ? mins(Date.now() - at.getTime()) : 0;
-  if (stale >= IDLE_MIN) return { kind:'stale', m:stale };
+  if (stale >= IDLE_MIN) return STALE_ALERT ? { kind:'stale', m:stale } : null;
   const still = since ? mins(Date.now() - since.getTime()) : 0;
   if (still >= IDLE_MIN) return { kind:'still', m:still, since };
   return null; }
