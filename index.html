@@ -284,12 +284,22 @@ const stepLabel = st => { const [a, b] = String(st||'').split('-'); const A = {p
   const B = (SIDES.find(x => x[0] === b) || [0, b])[1]; return b ? `${A} · ${B}` : A; };
 function custMsg(j, driverName, driverPhone){ return `Vanakkam ${j.customer || ''}, this is ${COMPANY}. Your vehicle ${j.vehicleNo} ${j.model||''} is on the way. Driver: ${driverName}${driverPhone ? ' (' + driverPhone + ')' : ''}. Thank you!`; }
 
+/* ---------- Android app (APK) native bridge ---------- */
+const CAP = window.Capacitor;
+const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
+const BG = NATIVE && CAP.registerPlugin ? CAP.registerPlugin('BackgroundGeolocation') : null;
+const LNOTE = NATIVE && CAP.registerPlugin ? CAP.registerPlugin('LocalNotifications') : null;
+if (NATIVE) { // open maps / WhatsApp / phone links in their own apps
+  document.addEventListener('click', e => { const a = e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href') || '';
+    if (/^(tel:|mailto:|https?:\/\/(?!gokilavani-v\.github\.io))/i.test(h) || a.target === '_blank') { e.preventDefault(); location.href = a.href; } }, true); }
+function openExt(url){ if (NATIVE) location.href = url; else window.open(url, '_blank'); }
+
 /* ---------- install as app ---------- */
 let installEvt = null;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; showInstall(); });
 window.addEventListener('appinstalled', () => { installEvt = null; showInstall(); });
-function showInstall(){ document.querySelectorAll('.inst').forEach(b => b.style.display = installEvt ? '' : 'none'); }
+function showInstall(){ document.querySelectorAll('.inst').forEach(b => b.style.display = installEvt && !NATIVE ? '' : 'none'); }
 document.addEventListener('click', async e => { if (!e.target.closest('.inst') || !installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch(x) {} installEvt = null; showInstall(); });
 
 /* ---------- customer rating page (no login) ---------- */
@@ -493,7 +503,7 @@ function startAdmin(){
   $('#jPLL').addEventListener('input', renderSuggest);
   $('#jSug').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { $('#jDriver').value = b.dataset.pick; b.textContent = '✓ ' + b.textContent; } });
   $('#uForm').onsubmit = createUserForm;
-  $('#waRep').onclick = () => window.open(waLink('', buildDailyText()), '_blank');
+  $('#waRep').onclick = () => openExt(waLink('', buildDailyText()));
   $('#issueBox').addEventListener('click', async e => { if (e.target.tagName === 'IMG') { e.target.classList.toggle('full'); return; }
     const b = e.target.closest('[data-is]'); if (!b) return; const id = b.dataset.id;
     if (b.dataset.is === 'photos') return showPhotos(document.getElementById('isph-'+id), 'issueId', id, b);
@@ -579,6 +589,7 @@ function driverState(d){ const a = S.att[d.id], job = activeJobOf(d.id);
 const COLORS = { onjob:'#1a73e8', free:'#0f9d58', out:'#5f6368', off:'#80868b' };
 function idleOf(d){ const a = S.att[d.id], l = d.lastLoc; if (!a || a.status !== 'in' || !l || !l.lat) return null;
   const at = toDate(l.at), since = toDate(l.since);
+  if (l.src === 'apk') { const still = since ? mins(Date.now() - since.getTime()) : 0; return still >= IDLE_MIN ? { kind:'still', m:still, since } : null; }
   const stale = at ? mins(Date.now() - at.getTime()) : 0;
   if (stale >= IDLE_MIN) return STALE_ALERT ? { kind:'stale', m:stale } : null;
   const still = since ? mins(Date.now() - since.getTime()) : 0;
@@ -607,7 +618,7 @@ function renderLive(){
       ${a ? `<div class="muted" style="margin-top:6px">In ${fmtTime(a.inAt)} at <b>${esc(a.inPlace || 'unknown place')}</b>${a.direct ? ' <span class="badge b-direct">Direct start</span>' : ''}${a.status==='out' ? ` · Out ${fmtTime(a.outAt)} ${a.outAway ? `<span class="red-txt">away from office (${kmTxt(a.outDist)})</span>` : 'at ' + esc(a.outPlace || '')}` : ''}</div>` : ''}
       ${j ? `<div style="margin-top:6px">${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]}</span> <b>${esc(j.vehicleNo)}</b> ${esc(j.model||'')}<br><span class="muted">${esc(j.from)} → ${esc(j.to)}</span></div>
         ${j.status === 'started' ? legTxt(leg(j,'pickup'), (j.allowDirect ? 'Home' : 'Start') + ' → pickup') : j.status === 'picked' ? legTxt(leg(j,'drop'), 'Pickup → drop') : ''}` : ''}
-      <div class="loc-line">${l ? `📍 Last location: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
+      <div class="loc-line">${l ? `📍 ${l.src === 'apk' ? '<b style="color:var(--green)">Live (app)</b> · last move' : 'Last location'}: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
       ${idle ? `<div class="warn" style="margin-top:8px">⚠️ ${idle.kind === 'still' ? `At the same place for <b>${dur(idle.m)}</b> (since ${fmtTime(idle.since)})` : `No location update for <b>${dur(idle.m)}</b> – app closed or phone locked`}</div>` : ''}
       <div class="acts">${l ? `<a class="btn sm ghost" href="${mapLink(l)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}
         ${d.gmapsLink ? `<a class="btn sm blue" href="${esc(d.gmapsLink)}" target="_blank" rel="noopener">Live map</a>` : ''}
@@ -931,6 +942,7 @@ function renderBranch(){ const el = $('#bList'); if (!el) return;
 
 /* ======================= DRIVER ======================= */
 function startDriver(){
+  if (LNOTE) LNOTE.requestPermissions().catch(() => {});
   root.innerHTML = header() + `
   <nav class="tabs"><button data-d="jobs" class="on">என் வேலைகள்</button><button data-d="exp">என் செலவுகள்</button></nav>
   <main>
@@ -985,7 +997,7 @@ function startDriver(){
     S.myExp = s.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (b.date||'').localeCompare(a.date||'')); renderMyExp(); }, e => console.error(e)));
 }
 function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
-  if (!a) { stopWatch();
+  if (!a) { if (!S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) stopWatch();
     const dj = S.myActive.find(j => j.allowDirect && j.status === 'assigned');
     el.innerHTML = `<div class="card hero"><div class="big-status">வணக்கம், ${esc(S.me.name)} 👋</div><p class="muted">Office / branch-க்கு வந்ததும் <b>Check in</b> அழுத்துங்க. வீடு, bus stop-ல இருந்து Check in ஆகாது. Location கேட்டா <b>Allow</b> குடுங்க.</p>
       ${dj ? `<div class="warn">🚗 இன்னைக்கு <b>${esc(dj.vehicleNo)}</b> – வீட்டிலிருந்து நேரா pickup (${esc(dj.from)}). கீழே job-ல <b>"வீட்டிலிருந்து கிளம்புறேன்"</b> அழுத்துங்க. Check in pickup இடத்துல தானா ஆகும்.</div>` : ''}
@@ -993,7 +1005,7 @@ function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
     $('#inBtn').onclick = checkIn; return; }
   if (a.status === 'in') { startWatch();
     el.innerHTML = `<div class="card hero on"><div class="row"><div class="big-status">டியூட்டியில் இருக்கீங்க ✓</div><span class="muted">Check in: ${fmtTime(a.inAt)} · ${esc(a.inPlace || '')}</span></div>
-      <div class="loc-line muted" id="locLine">${S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்'}</div>
+      <div class="loc-line muted" id="locLine">${BG ? '📍 Phone lock-லயும் location போகும் (mela notification irukkum)' : (S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்')}</div>
       <details style="margin-top:10px"><summary style="font-size:14px">Check out (வேலை முடிஞ்சதும்)</summary>
         <div id="outMsg"></div><button class="btn big red" id="outBtn">Check out (வேலை முடிவு)</button></details></div>`;
     $('#outBtn').onclick = checkOut; return; }
@@ -1158,14 +1170,22 @@ function sendLoc(pos, force, reset){ const now = Date.now();
   const still = mins(now - anc.since.getTime());
   if (still >= IDLE_MIN && !anc.logged && S.myAtt && S.myAtt.status === 'in') { anc.logged = true;
     addDoc(collection(db,'events'), { type:'idle', driverId:S.me.id, name:S.me.name, date:today(), since:Timestamp.fromDate(anc.since), at:serverTimestamp(), lat:anc.lat, lng:anc.lng, mins:still }).catch(() => {}); }
-  const lastLoc = { lat:pos.lat, lng:pos.lng, acc:pos.acc, at:serverTimestamp(), sLat:anc.lat, sLng:anc.lng, since:Timestamp.fromDate(anc.since), idleLogged:anc.logged };
+  const lastLoc = { lat:pos.lat, lng:pos.lng, acc:pos.acc, at:serverTimestamp(), sLat:anc.lat, sLng:anc.lng, since:Timestamp.fromDate(anc.since), idleLogged:anc.logged, src: BG ? 'apk' : 'web' };
   S.me.lastLoc = { ...lastLoc, at:Timestamp.fromDate(new Date()) };
   updateDoc(doc(db,'users',S.me.id), { lastLoc })
     .then(() => { S.lastPos = { at:new Date() }; const l = $('#locLine'); if (l) l.textContent = '📍 Location அனுப்பியாச்சு'; }).catch(() => {}); }
-function startWatch(){ if (S.watchId != null || !navigator.geolocation) return;
+function startWatch(){
+  if (BG) { if (S.bgId) return; S.bgId = 'pending';
+    BG.addWatcher({ backgroundTitle:'SGA Driver – tracking ON', backgroundMessage:'Duty நேரத்துல location SGA-க்கு போகுது. Check out பண்ணா நின்னுடும்.', requestPermissions:true, stale:false, distanceFilter:20 },
+      (loc, err) => { if (err) { if (err.code === 'NOT_AUTHORIZED' && confirm('Location permission வேணும். Settings open பண்ணட்டுமா?')) BG.openSettings(); return; }
+        if (loc) sendLoc({ lat:+loc.latitude.toFixed(6), lng:+loc.longitude.toFixed(6), acc:Math.round(loc.accuracy || 0) }, false); })
+      .then(id => { if (S.bgId === 'pending') S.bgId = id; else BG.removeWatcher({ id }).catch(() => {}); }).catch(() => { S.bgId = null; });
+    return; }
+  if (S.watchId != null || !navigator.geolocation) return;
   S.watchId = navigator.geolocation.watchPosition(p => sendLoc({lat:+p.coords.latitude.toFixed(6), lng:+p.coords.longitude.toFixed(6), acc:Math.round(p.coords.accuracy)}, false),
     () => {}, {enableHighAccuracy:true, maximumAge:60000, timeout:30000}); }
-function stopWatch(){ if (S.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(S.watchId); S.watchId = null; }
+function stopWatch(){ if (BG && S.bgId) { const id = S.bgId; S.bgId = null; if (id !== 'pending') BG.removeWatcher({ id }).catch(() => {}); }
+  if (S.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(S.watchId); S.watchId = null; }
 </script>
 </body>
 </html>
