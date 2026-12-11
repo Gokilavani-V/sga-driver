@@ -539,7 +539,23 @@ function startAdmin(){
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
   showTab(S.tab);
   S.map = L.map('map').setView([11.0168, 76.9558], 11);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(S.map);
+  const LAYERS = {
+    'Street': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom:20, subdomains:'abcd', attribution:'© OpenStreetMap © CARTO' }),
+    'Satellite': L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
+                               L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom:20, subdomains:'abcd' })]),
+    'Esri Street': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
+    'OSM': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' })
+  };
+  let pick = 'Street'; try { if (LAYERS[localStorage.mapLayer]) pick = localStorage.mapLayer; } catch(e) {}
+  LAYERS[pick].addTo(S.map);
+  L.control.layers(LAYERS, null, { position:'topright' }).addTo(S.map);
+  S.map.on('baselayerchange', e => { try { localStorage.mapLayer = e.name; } catch(x) {} });
+  // if a tile server fails, switch to the next one automatically
+  const order = ['Street','Esri Street','OSM']; let errs = 0;
+  Object.entries(LAYERS).forEach(([n, l]) => { if (!l.on || n === 'Satellite') return; l.on('tileerror', () => { if (++errs < 6 || !S.map.hasLayer(l)) return; errs = 0;
+    const nx = order[(order.indexOf(n) + 1) % order.length]; S.map.removeLayer(l); LAYERS[nx].addTo(S.map); }); });
+  [200, 800, 2000].forEach(t => setTimeout(() => S.map && S.map.invalidateSize(), t));
+  window.addEventListener('resize', () => S.map && S.map.invalidateSize());
 
   $('#jobForm').onsubmit = createJob;
   $('#jPLL').addEventListener('input', renderSuggest); $('#jDist').addEventListener('change', renderSuggest);
