@@ -178,6 +178,12 @@ const STEP = { requested:'Branch request – no driver yet', assigned:'Assigned'
 const ACTIVE = ['assigned','started','picked'];
 const JOB_TYPES = ['Delivery to customer','Pickup from customer','Branch / showroom transfer','Service pickup','Service drop','RTO / insurance work','Other'];
 const CUSTOMER_TYPES = ['Delivery to customer','Pickup from customer','Service pickup','Service drop'];
+const CUST_AT_PICKUP = ['Pickup from customer','Service pickup'];   // customer hands over the car at pickup
+const CUST_AT_DROP = ['Delivery to customer','Service drop'];        // customer receives the car at drop
+function need(j, step){ const t = j.type;
+  if (step === 'pickup') { const c = CUST_AT_PICKUP.includes(t); return { photos: !CUST_AT_DROP.includes(t), sign:c, keys:c, cust:c,
+      name: c ? 'வண்டி கொடுத்தவர் பெயர் (customer) *' : null }; }
+  const c = CUST_AT_DROP.includes(t); return { photos:c, sign:c, keys:c, cust:c, name: c ? 'வாங்கியவர் பெயர் (customer) *' : 'வாங்கியவர் பெயர் (showroom / branch staff) *' }; }
 const SIDES = [['front','Front'],['back','Back'],['left','Left side'],['right','Right side']];
 const CHECK = ['Keys','RC copy','Insurance copy','Service book','Tool kit & jack','Fuel level checked'];
 const EXP_TYPES = ['Bus pass','Bus','Auto / Taxi','Fuel','Toll','Parking','Food','Other'];
@@ -280,7 +286,7 @@ function pickupLate(j){ const p = toDate(j.pickupAt), a = toDate(j.pickedAt); if
 function isLate(j){ const due = toDate(j.dueAt); if (!due || j.status === 'cancelled') return false;
   if (j.status === 'delivered') { const d = toDate(j.deliveredAt); return d ? d > due : false; }
   return Date.now() > due.getTime(); }
-const stepLabel = st => { const [a, b] = String(st||'').split('-'); const A = {pickup:'Pickup', drop:'Drop', signature:'Customer signature', bill:'Bill', issue:'Problem photo'}[a] || a;
+const stepLabel = st => { if (st === 'signature-pickup') return 'Customer signature · pickup'; const [a, b] = String(st||'').split('-'); const A = {pickup:'Pickup', drop:'Drop', signature:'Signature · drop', bill:'Bill', issue:'Problem photo'}[a] || a;
   const B = (SIDES.find(x => x[0] === b) || [0, b])[1]; return b ? `${A} · ${B}` : A; };
 function custMsg(j, driverName, driverPhone){ return `Vanakkam ${j.customer || ''}, this is ${COMPANY}. Your vehicle ${j.vehicleNo} ${j.model||''} is on the way. Driver: ${driverName}${driverPhone ? ' (' + driverPhone + ')' : ''}. Thank you!`; }
 
@@ -301,6 +307,40 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 window.addEventListener('appinstalled', () => { installEvt = null; showInstall(); });
 function showInstall(){ document.querySelectorAll('.inst').forEach(b => b.style.display = installEvt && !NATIVE ? '' : 'none'); }
 document.addEventListener('click', async e => { if (!e.target.closest('.inst') || !installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch(x) {} installEvt = null; showInstall(); });
+
+/* ---------- free on-phone AI (TensorFlow.js car check + Tesseract plate reading) ---------- */
+const AI = { model:null, loading:null, ocr:null, ocrLoading:null, fails:{} };
+const VEHICLE_CLASSES = ['car','truck','bus','motorcycle'];
+function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+function fileToCanvas(file, max){ return new Promise((res, rej) => { const img = new Image(), url = URL.createObjectURL(file);
+  img.onload = () => { const k = Math.min(1, max/Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c); }; img.onerror = rej; img.src = url; }); }
+function getDetector(){ if (AI.model) return Promise.resolve(AI.model);
+  if (!AI.loading) AI.loading = (async () => { if (!window.cocoSsd) { if (!window.tf) await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
+      await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js'); }
+    AI.model = await window.cocoSsd.load({ base:'lite_mobilenet_v2' }); return AI.model; })().catch(e => { AI.loading = null; throw e; });
+  return AI.loading; }
+async function vehicleCheck(file){ try { const m = await withTimeout(getDetector(), 25000), c = await fileToCanvas(file, 640);
+    const p = (await m.detect(c)).filter(x => VEHICLE_CLASSES.includes(x.class) && x.score >= 0.25).sort((a,b) => b.score - a.score);
+    return { ran:true, ok:p.length > 0, what:p[0] ? `${p[0].class} ${Math.round(p[0].score*100)}%` : '' }; }
+  catch(e) { return { ran:false, ok:true }; } }
+function getOCR(){ if (AI.ocr) return Promise.resolve(AI.ocr);
+  if (!AI.ocrLoading) AI.ocrLoading = (async () => { if (!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+    const w = await window.Tesseract.createWorker('eng'); await w.setParameters({ tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', tessedit_pageseg_mode:'11' });
+    AI.ocr = w; return w; })().catch(e => { AI.ocrLoading = null; throw e; });
+  return AI.ocrLoading; }
+const plateNorm = t => String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O(?=\d)/g,'0');
+async function readPlate(file, vno){ try { const w = await withTimeout(getOCR(), 40000), c = await fileToCanvas(file, 1280);
+    const txt = plateNorm((await w.recognize(c)).data.text), v = plateNorm(vno), last4 = (v.match(/\d{4}$/) || [''])[0];
+    return { ran:true, txt:txt.slice(0, 40), match: v && txt.includes(v) ? 'full' : (last4 && txt.includes(last4) ? 'part' : 'no') }; }
+  catch(e) { return { ran:false }; } }
+function aiSummary(fs, sides){ const r = { of:sides.length, car:0, noCar:0, skipped:0, plate:null, plateTxt:'' };
+  sides.forEach(([k]) => { const f = fs[k] || {}; if (f.ai === 'yes') r.car++; else if (f.ai === 'no') r.noCar++; else r.skipped++;
+    if (f.plate && f.plate.ran) { const rank = { full:3, part:2, no:1 }; if (!r.plate || rank[f.plate.match] > rank[r.plate]) { r.plate = f.plate.match; r.plateTxt = f.plate.txt; } } });
+  return r; }
+function aiLine(a, label){ if (!a) return ''; const bad = a.noCar > 0 || a.plate === 'no';
+  return `<div style="font-size:13px;margin-top:4px" class="${bad ? 'red-txt' : ''}">🤖 AI ${label}: car seen in ${a.car}/${a.of} photos${a.noCar ? ` · ⚠️ ${a.noCar} photo without a vehicle` : ''}${a.skipped ? ` · ${a.skipped} not checked` : ''} · plate ${a.plate === 'full' ? '✓ matched' : a.plate === 'part' ? '✓ last 4 digits matched' : a.plate === 'no' ? '✗ not matched' + (a.plateTxt ? ' (read "' + esc(a.plateTxt) + '")' : '') : 'not read'}</div>`; }
 
 /* ---------- customer rating page (no login) ---------- */
 function renderRatePage(p){ const jobId = p.get('rate'), k = p.get('k') || '', v = p.get('v') || ''; let r = 0;
@@ -393,8 +433,10 @@ function jobCard(j, mode){
    ${mode !== 'driver' ? `<div><b>Driver:</b> ${j.driverId ? esc(j.driverName) + (drv && mode === 'branch' ? ` · <a href="tel:${esc(drv.phone)}">${esc(drv.phone)}</a>` : '') : '<span class="muted">Not assigned yet</span>'}</div>` : ''}
    ${j.pickKm != null ? `<div class="muted">Car KM: ${esc(j.pickKm)}${j.dropKm != null ? ` → ${esc(j.dropKm)} (${j.dropKm - j.pickKm} km)` : ''}</div>` : ''}
    ${j.status !== 'requested' && j.status !== 'cancelled' ? `<ul class="steps">${steps.map(([t, ts, loc], i) => `<li class="${i <= doneIdx ? 'done' : ''}">${t}${ts ? ' – ' + fmtDT(ts) : ''}${loc && loc.lat && mode === 'admin' ? ` · <a href="${mapLink(loc)}" target="_blank" rel="noopener">map</a>` : ''}</li>`).join('')}</ul>` : ''}
+   ${j.handedBy ? `<div style="font-size:14px;margin-top:4px">Handed over by <b>${esc(j.handedBy)}</b> (customer signed at pickup)</div>` : ''}
    ${j.status === 'delivered' && (j.receivedBy || ratingOf(j)) ? `<div style="margin-top:6px;font-size:14px">Received by <b>${esc(j.receivedBy||'')}</b> ${ratingOf(j) ? `· Customer rating <span class="starline">${stars(ratingOf(j))}</span>` : (mode === 'admin' && j.rateKey ? '<span class="muted">· rating not given yet</span>' : '')}${commentOf(j) ? `<br><span class="muted">"${esc(commentOf(j))}"</span>` : ''}</div>` : ''}
    ${chk.length ? `<div class="muted">Handed over: ${chk.map(esc).join(', ')}</div>` : ''}
+   ${mode === 'admin' ? aiLine(j.aiPick, 'pickup') + aiLine(j.aiDrop, 'drop') : ''}
    ${j.manualPick ? `<div style="font-size:13px;margin-top:4px;color:#b06000">✋ Picked up marked by admin: ${esc(j.manualPick)}</div>` : ''}
    ${j.manualDrop ? `<div style="font-size:13px;margin-top:4px;color:#b06000">✋ Delivered marked by admin: ${esc(j.manualDrop)}</div>` : ''}
    ${mode === 'admin' && j.startFromHome ? (j.fromHome === false ? `<div class="red-txt" style="font-size:13px;margin-top:4px">🏠 Left NOT from home – ${kmTxt(j.homeDist)} away · ${fmtTime(j.startedAt)}${j.startLoc && j.startLoc.lat ? ` · <a class="red-txt" href="${mapLink(j.startLoc)}" target="_blank" rel="noopener">where</a>` : ''}</div>` : j.fromHome ? `<div style="font-size:13px;margin-top:4px;color:var(--green)">🏠 Left from home ✓ ${fmtTime(j.startedAt)}${j.homeDist ? ' (' + kmTxt(j.homeDist) + ')' : ''}</div>` : '') : ''}
@@ -500,7 +542,7 @@ function startAdmin(){
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(S.map);
 
   $('#jobForm').onsubmit = createJob;
-  $('#jPLL').addEventListener('input', renderSuggest);
+  $('#jPLL').addEventListener('input', renderSuggest); $('#jDist').addEventListener('change', renderSuggest);
   $('#jSug').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { $('#jDriver').value = b.dataset.pick; b.textContent = '✓ ' + b.textContent; } });
   $('#uForm').onsubmit = createUserForm;
   $('#waRep').onclick = () => openExt(waLink('', buildDailyText()));
@@ -678,7 +720,20 @@ function nearestFree(ll){ if (!ll) return [];
 function nearestHtml(ll, small){ if (!ll) return small ? '' : '<div class="muted" style="margin-top:6px">📍 Enter Pickup GPS to see the nearest free drivers.</div>';
   const n = nearestFree(ll); if (!n.length) return `<div class="muted" style="margin-top:6px">No free driver on duty right now.</div>`;
   return `<div style="margin-top:6px;font-size:13px;width:100%">🧭 Nearest free: ${n.map(({d, m}) => small ? `<b>${esc(d.name)}</b> ${kmTxt(m)}` : `<button type="button" class="btn sm ghost" data-pick="${d.id}">${esc(d.name)} · ${kmTxt(m)} · seen ${ago(d.lastLoc.at)}</button>`).join(small ? ', ' : ' ')}</div>`; }
-function renderSuggest(){ const el = $('#jSug'); if (el) el.innerHTML = nearestHtml(parseLL(($('#jPLL')||{}).value)); }
+function smartRank(ll, isLong){ const T = today();
+  return S.drivers.filter(d => d.active !== false).map(d => { const st = driverState(d); if (st.k === 'off' || st.k === 'out') return null;
+      const tj = S.jobs.filter(j => j.driverId === d.id && j.day === T && j.status !== 'cancelled'), lg = tj.filter(j => j.dist === 'long').length;
+      const waiting = S.jobs.filter(j => j.driverId === d.id && ['assigned','started','picked'].includes(j.status)).length;
+      const km = ll && d.lastLoc && d.lastLoc.lat ? distM(ll, d.lastLoc) / 1000 : null;
+      const rs = S.jobs.filter(j => j.driverId === d.id && ratingOf(j)).map(ratingOf), avg = rs.length ? rs.reduce((a,b) => a+b, 0) / rs.length : null;
+      const score = (km != null ? km : 6) + tj.length * 2 + waiting * 6 + (isLong ? lg * 8 : 0) - (avg != null ? (avg - 3) * 1.5 : 0);
+      const why = [km != null ? kmTxt(km*1000) + ' away' : null, `${tj.length} job${tj.length === 1 ? '' : 's'} today`, isLong ? `${lg} long today` : null, waiting ? `${waiting} pending` : 'free now', avg != null ? avg.toFixed(1) + '★' : null].filter(Boolean).join(' · ');
+      return { d, score, why }; }).filter(Boolean).sort((a,b) => a.score - b.score).slice(0, 3); }
+function renderSuggest(){ const el = $('#jSug'); if (!el) return; const ll = parseLL(($('#jPLL')||{}).value), isLong = ($('#jDist')||{}).value === 'long';
+  const r = smartRank(ll, isLong);
+  el.innerHTML = r.length ? `<div style="font-size:13px;width:100%">🧠 <b>Best driver for this job</b>${ll ? '' : ' <span class="muted">(add Pickup GPS to include distance)</span>'}</div>` +
+    r.map(({d, why}, i) => `<button type="button" class="btn sm ${i ? 'ghost' : 'green'}" data-pick="${d.id}">${i ? '' : '⭐ '}${esc(d.name)} · ${esc(why)}</button>`).join('')
+    : '<div class="muted">No driver on duty now.</div>'; }
 function directOk(d, j){ const a = S.att[d.id]; if (a && a.status === 'in') return { ok:true, direct:false };
   return confirm(`${d.name} has NOT checked in today.\n\nJobs can only be given to checked-in drivers.\nAllow DIRECT START for this job? (only for early / long pickups – he must check in at the pickup place${j && j.pickupLL ? '' : '; add Pickup GPS for this'})`) ? { ok:true, direct:true } : { ok:false }; }
 async function createJob(ev){ ev.preventDefault(); const btn = $('#jBtn'), msg = $('#jMsg');
@@ -786,6 +841,7 @@ function runAlerts(){ if (!tgReady() || !S.me || S.me.role !== 'admin') return; 
     else sendAlert(`stale_${d.id}_${toDate(l.at) ? toDate(l.at).getTime() : T}`, `📵 <b>${esc(d.name)}</b> – no location update for ${dur(i.m)} (app closed / internet off)${j ? '\nJob: ' + esc(j.vehicleNo) : ''}\nLast place: ${mapLink(l)}`); });
   S.jobs.forEach(j => { const drv = esc(j.driverName || 'no driver');
     if (j.startFromHome && j.fromHome === false) sendAlert(`nothome_${j.id}`, `🏠 <b>${drv}</b> – ${esc(j.vehicleNo)}: pressed "leaving home" ${kmTxt(j.homeDist)} away from home at ${fmtTime(j.startedAt)}${j.startLoc && j.startLoc.lat ? '\n📍 ' + mapLink(j.startLoc) : ''}`);
+    [['aiPick','pickup'],['aiDrop','drop']].forEach(([k, lb]) => { const a = j[k]; if (a && (a.noCar > 0 || a.plate === 'no')) sendAlert(`ai_${j.id}_${k}`, `🤖 Photo check (${lb}) – <b>${drv}</b> – ${esc(j.vehicleNo)}: ${a.noCar ? a.noCar + ' photo(s) without a vehicle' : ''}${a.noCar && a.plate === 'no' ? ', ' : ''}${a.plate === 'no' ? 'number plate did not match' : ''}. Please check the photos.`); });
     if (j.status === 'started') { const l = leg(j,'pickup'); if (l && l.late) sendAlert(`dly_${j.id}_p`, `🐢 <b>${drv}</b> – ${esc(j.vehicleNo)}: ${j.startFromHome ? 'home' : 'start'} → pickup taking ${dur(l.act)} (expected ~${dur(l.exp)})`); }
     if (j.status === 'picked') { const l = leg(j,'drop'); if (l && l.late) sendAlert(`dly_${j.id}_d`, `🐢 <b>${drv}</b> – ${esc(j.vehicleNo)}: pickup → drop taking ${dur(l.act)} (expected ~${dur(l.exp)})`); }
     if ((j.status === 'assigned' || j.status === 'started') && pickupLate(j)) sendAlert(`lpk_${j.id}`, `🚩 ${esc(j.vehicleNo)} – pickup time ${fmtTime(j.pickupAt)} passed, not picked yet (Driver: ${drv})`);
@@ -880,11 +936,11 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
     const cnt = a => { const i = toDate(a.inAt), o = toDate(a.outAt); if (!i || !o) return null; let end = o;
       if (a.outAway) { const ld = lastDel[a.driverId + '_' + a.date]; end = ld ? new Date(Math.min(o.getTime(), ld.getTime() + BACK_TO_OFFICE_MIN*60000)) : o; }
       return Math.max(0, (end - i)/36e5); };
-    const mk = name => ({name, days:0, hrs:0, chrs:0, away:0, direct:0, jobs:0, done:0, dueN:0, onTime:0, rSum:0, rN:0, idle:0, idleMin:0, km:0, exp:0, sh:0, lg:0, gkm:0, dly:0, dlyMin:0, lpk:0, nh:0, man:0});
+    const mk = name => ({name, days:0, hrs:0, chrs:0, away:0, direct:0, jobs:0, done:0, dueN:0, onTime:0, rSum:0, rN:0, idle:0, idleMin:0, km:0, exp:0, sh:0, lg:0, gkm:0, dly:0, dlyMin:0, lpk:0, nh:0, man:0, aib:0});
     const sum = {}; S.drivers.forEach(d => sum[d.id] = mk(d.name));
     att.forEach(a => { const s = sum[a.driverId] ||= mk(a.name); s.days++; s.hrs += hrs(a) || 0; s.chrs += cnt(a) || 0; if (a.outAway) s.away++; if (a.direct) s.direct++; });
     jobs.forEach(j => { const s = sum[j.driverId] ||= mk(j.driverName); if (j.status !== 'cancelled') { s.jobs++; if (j.dist === 'long') s.lg++; else s.sh++; } if (j.status === 'delivered') s.gkm += tripKm(j) || 0;
-      ['pickup','drop'].forEach(w => { const l = leg(j, w); if (l && l.done && l.late) { s.dly++; s.dlyMin += l.delay; } }); if (pickupLate(j) && j.pickedAt) s.lpk++; if (j.startFromHome && j.fromHome === false) s.nh++; if (j.manualPick || j.manualDrop) s.man++;
+      ['pickup','drop'].forEach(w => { const l = leg(j, w); if (l && l.done && l.late) { s.dly++; s.dlyMin += l.delay; } }); if (pickupLate(j) && j.pickedAt) s.lpk++; if (j.startFromHome && j.fromHome === false) s.nh++; if (j.manualPick || j.manualDrop) s.man++; [j.aiPick, j.aiDrop].forEach(a => { if (a && (a.noCar > 0 || a.plate === 'no')) s.aib++; });
       if (j.status === 'delivered') { s.done++; s.km += km(j) || 0; if (j.dueAt) { s.dueN++; if (!isLate(j)) s.onTime++; } if (ratingOf(j)) { s.rSum += ratingOf(j); s.rN++; } } });
     evs.forEach(e => { const s = sum[e.driverId] ||= mk(e.name); s.idle++; s.idleMin += e.mins || 0; });
     exps.forEach(x => { if (x.status === 'approved') { const s = sum[x.driverId] ||= mk(x.name); s.exp += x.amount || 0; } });
@@ -892,8 +948,8 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
       return { ...s, otp, avg, pts: s.done*10 + s.onTime*5 + Math.round((avg||0)*10) - s.idle*5 - s.dly*5 }; }).sort((a,b) => b.pts - a.pts || a.name.localeCompare(b.name));
     S.rep = { f, t, rows, att, jobs, km, hrs, cnt };
     out.innerHTML = `<div class="card"><h3>🏆 Driver ranking (${esc(f)} to ${esc(t)})</h3><div class="scroll"><table>
-      <thead><tr><th>#</th><th>Driver</th><th class="n">Points</th><th class="n">Delivered</th><th class="n">On-time</th><th class="n">Rating</th><th class="n">Idle alerts</th><th class="n">Delayed trips</th><th class="n">Extra travel</th><th class="n">Late pickups</th><th class="n">Not from home</th><th class="n">Manual by admin</th><th class="n">Days</th><th class="n">Counted hrs</th><th class="n">Away checkouts</th><th class="n">Car KM</th><th class="n">Expenses</th></tr></thead>
-      <tbody>${rows.map((r,i) => `<tr class="${i===0 && r.pts>0 ? 'top' : ''}"><td>${i+1}</td><td>${esc(r.name)}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.done}</td><td class="n">${r.otp != null ? r.otp + '%' : '-'}</td><td class="n">${r.avg != null ? r.avg.toFixed(1) + ' ★' : '-'}</td><td class="n">${r.idle}</td><td class="n ${r.dly ? 'red-txt' : ''}">${r.dly}</td><td class="n">${r.dlyMin ? dur(r.dlyMin) : '-'}</td><td class="n ${r.lpk ? 'red-txt' : ''}">${r.lpk}</td><td class="n ${r.nh ? 'red-txt' : ''}">${r.nh}</td><td class="n">${r.man}</td><td class="n">${r.days}</td><td class="n">${r.chrs.toFixed(1)}</td><td class="n ${r.away ? 'red-txt' : ''}">${r.away}</td><td class="n">${Math.round(r.km)}</td><td class="n">${rupee(r.exp)}</td></tr>`).join('')}</tbody></table></div>
+      <thead><tr><th>#</th><th>Driver</th><th class="n">Points</th><th class="n">Delivered</th><th class="n">On-time</th><th class="n">Rating</th><th class="n">Idle alerts</th><th class="n">Delayed trips</th><th class="n">Extra travel</th><th class="n">Late pickups</th><th class="n">Not from home</th><th class="n">Manual by admin</th><th class="n">AI photo doubts</th><th class="n">Days</th><th class="n">Counted hrs</th><th class="n">Away checkouts</th><th class="n">Car KM</th><th class="n">Expenses</th></tr></thead>
+      <tbody>${rows.map((r,i) => `<tr class="${i===0 && r.pts>0 ? 'top' : ''}"><td>${i+1}</td><td>${esc(r.name)}</td><td class="n"><b>${r.pts}</b></td><td class="n">${r.done}</td><td class="n">${r.otp != null ? r.otp + '%' : '-'}</td><td class="n">${r.avg != null ? r.avg.toFixed(1) + ' ★' : '-'}</td><td class="n">${r.idle}</td><td class="n ${r.dly ? 'red-txt' : ''}">${r.dly}</td><td class="n">${r.dlyMin ? dur(r.dlyMin) : '-'}</td><td class="n ${r.lpk ? 'red-txt' : ''}">${r.lpk}</td><td class="n ${r.nh ? 'red-txt' : ''}">${r.nh}</td><td class="n">${r.man}</td><td class="n ${r.aib ? 'red-txt' : ''}">${r.aib}</td><td class="n">${r.days}</td><td class="n">${r.chrs.toFixed(1)}</td><td class="n ${r.away ? 'red-txt' : ''}">${r.away}</td><td class="n">${Math.round(r.km)}</td><td class="n">${rupee(r.exp)}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted">Points = Delivered × 10 + On-time deliveries × 5 + Average rating × 10 − Idle alerts × 5 − Delayed trips × 5. Use it for monthly incentive.</p></div>
       <div class="card"><h3>🛣️ Short / Long distance allocation</h3><div class="scroll"><table>
       <thead><tr><th>Driver</th><th class="n">Short (city)</th><th class="n">Long (outstation)</th><th class="n">Long %</th><th class="n">Total jobs</th><th class="n">Trip km (approx)</th></tr></thead>
@@ -911,8 +967,8 @@ async function loadReport(){ const f = $('#rFrom').value, t = $('#rTo').value, o
   } catch(e) { out.innerHTML = `<div class="err">${esc(friendly(e))}</div>`; }
   busy(btn, false); }
 function downloadReportCsv(){ const r = S.rep; if (!r) return;
-  csvDownload([['DRIVER RANKING', r.f + ' to ' + r.t], ['Rank','Driver','Points','Delivered','On-time %','Avg rating','Idle alerts','Idle minutes','Delayed trips','Extra travel min','Late pickups','Not from home','Manual by admin','Days present','Claimed hrs','Counted hrs','Away checkouts','Direct starts','Short jobs','Long jobs','Trip km','Approved expenses'],
-    ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.dly, x.dlyMin, x.lpk, x.nh, x.man, x.days, x.hrs.toFixed(1), x.chrs.toFixed(1), x.away, x.direct, x.sh, x.lg, Math.round(x.gkm), x.exp]), [],
+  csvDownload([['DRIVER RANKING', r.f + ' to ' + r.t], ['Rank','Driver','Points','Delivered','On-time %','Avg rating','Idle alerts','Idle minutes','Delayed trips','Extra travel min','Late pickups','Not from home','Manual by admin','AI photo doubts','Days present','Claimed hrs','Counted hrs','Away checkouts','Direct starts','Short jobs','Long jobs','Trip km','Approved expenses'],
+    ...r.rows.map((x,i) => [i+1, x.name, x.pts, x.done, x.otp ?? '', x.avg != null ? x.avg.toFixed(1) : '', x.idle, x.idleMin, x.dly, x.dlyMin, x.lpk, x.nh, x.man, x.aib, x.days, x.hrs.toFixed(1), x.chrs.toFixed(1), x.away, x.direct, x.sh, x.lg, Math.round(x.gkm), x.exp]), [],
     ['ATTENDANCE'], ['Date','Driver','In','Check-in place','Out','Check-out place','Away from office','Claimed hrs','Counted hrs'], ...r.att.map(a => [a.date, a.name, fmtTime(a.inAt), a.inPlace, fmtTime(a.outAt), a.outPlace, a.outAway ? 'YES ' + kmTxt(a.outDist) : '', r.hrs(a) != null ? r.hrs(a).toFixed(1) : '', r.cnt(a) != null ? r.cnt(a).toFixed(1) : '']), [],
     ['JOBS'], ['Date','Driver','Vehicle','Model','Type','Distance','From','To','Customer','Status','Late','Due','Pickup time','Started','Started from home','Picked','To pickup min','Expected min','To drop min','Expected min','Delivered','Received by','Rating','Feedback','Pickup KM','Drop KM','Trip km'],
     ...r.jobs.map(j => [j.day, j.driverName, j.vehicleNo, j.model, j.type, DIST_NAME[j.dist] || '', j.from, j.to, j.customer, STEP[j.status]||j.status, isLate(j) ? 'Yes' : '', fmtDT(j.dueAt), fmtDT(j.pickupAt), fmtTime(j.startedAt), j.startFromHome ? (j.fromHome === false ? 'NOT from home ' + kmTxt(j.homeDist) : 'From home') : '', fmtTime(j.pickedAt), ...['pickup','drop'].flatMap(w => { const l = leg(j, w); return l && l.done ? [l.act, l.exp ?? ''] : ['', '']; }), fmtDT(j.deliveredAt), j.receivedBy, ratingOf(j), commentOf(j), j.pickKm ?? '', j.dropKm ?? '', tripKm(j) ?? ''])],
@@ -1034,9 +1090,17 @@ async function checkOut(){ const btn = $('#outBtn');
       outPlace: atPlace ? np.p.name : (pos ? 'Away from office' : 'Location off'), outDist: np ? Math.round(np.d) : null, outAway: S.places.length ? !atPlace : false }); }
   catch(e) { $('#outMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
 
+function stepBlock(j, step){ const n = need(j, step), ck = S.chk[j.id] || {}, here = step === 'pickup' ? 'Pickup' : 'Drop';
+  return `${n.photos ? `<div class="box"><b>${here}-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">முன், பின் photo-ல <b>number plate</b> தெரியணும். கீறல், அடி இருந்தா அதுவும் தெரியணும்.</div>${sideSlots(j)}</div>` : `<div class="muted" style="margin-top:10px">📷 இங்க photo தேவையில்ல (customer இடத்துல எடுப்பீங்க).</div>`}
+    <div class="box"><label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}" placeholder="${step === 'drop' && j.pickKm != null ? 'Pickup-ல ' + esc(j.pickKm) : ''}"></div>
+    ${n.keys ? `<div class="box"><b>${step === 'pickup' ? 'Customer-கிட்ட வாங்கினதை tick பண்ணுங்க' : 'ஒப்படைச்சதை tick பண்ணுங்க'}</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(TA_CHECK[c] || c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>` : ''}
+    ${n.name ? `<div class="box"><label for="rcv-${j.id}">${n.name}</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || (n.cust ? j.customer || '' : ''))}">
+      ${n.sign ? `<label>Customer கையெழுத்து * (விரலால் கீழே போடச் சொல்லுங்க)</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
+      <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">கையெழுத்து அழி</button></div>` : ''}</div>` : ''}`; }
 function sideSlots(j){ const fs = S.files[j.id] || {};
   return `<div class="sides">${SIDES.map(([k,t]) => { const f = fs[k];
-    return `<label class="side ${f ? 'ok' : ''}">${f ? `<img src="${f.url}" alt="${t} photo">` : '<span>📷</span>'}<b>${TA_SIDE[k]}</b><input type="file" accept="image/*" capture="environment" data-id="${j.id}" data-side="${k}"></label>`; }).join('')}</div>`; }
+    const st = !f ? '' : f.ai === 'checking' ? '⏳ AI…' : f.ai === 'no' ? '⚠️ வண்டி?' : f.plate && f.plate.pending ? '🤖✓ plate…' : f.plate && f.plate.ran ? (f.plate.match === 'no' ? '🤖✓ plate?' : '🤖✓ plate✓') : f.ai === 'yes' ? '🤖✓' : '';
+    return `<label class="side ${f ? 'ok' : ''}">${f ? `<img src="${f.url}" alt="${t} photo">` : '<span>📷</span>'}<b>${TA_SIDE[k]}${st ? ' ' + st : ''}</b><input type="file" accept="image/*" capture="environment" data-id="${j.id}" data-side="${k}"></label>`; }).join('')}</div>`; }
 function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty = S.myAtt && S.myAtt.status === 'in';
   el.innerHTML = S.myActive.length ? S.myActive.map(j => { let act = '';
     const wa = j.custPhone && CUSTOMER_TYPES.includes(j.type) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, S.me.name, S.me.phone))}" target="_blank" rel="noopener">WhatsApp customer-க்கு</a>` : '';
@@ -1044,23 +1108,15 @@ function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty =
     else if (j.status === 'assigned' && !onDuty) act = `<div class="warn" style="margin-top:10px">🏠 இந்த job-க்கு வீட்டிலிருந்து நேரா pickup-க்கு போகலாம். கிளம்பும்போது கீழே அழுத்துங்க. Pickup இடத்துல வண்டி எடுக்கும்போது Check in தானா ஆகும்.</div><div class="acts">${wa}</div><div id="m-${j.id}"></div><button class="btn big blue" data-act="started" data-id="${j.id}">🏠 வீட்டிலிருந்து கிளம்புறேன்</button>`;
     else if (j.status === 'assigned') act = `<div class="acts">${wa}</div><div id="m-${j.id}"></div><button class="btn big blue" data-act="started" data-id="${j.id}">▶ பயணம் ஆரம்பி (Start)</button>`;
     else if (j.status === 'started') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.from, j.pickupLL)}" target="_blank" rel="noopener">🗺️ Pickup இடத்துக்கு வழி</a>${wa}</div>
-       <div class="box"><b>Pickup-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">முன், பின் photo-ல <b>number plate</b> தெரியணும். கீறல், அடி இருந்தா அதுவும் தெரியணும்.</div>${sideSlots(j)}
-       <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}"></div>
-       <div id="m-${j.id}"></div><button class="btn big purple" data-act="picked" data-id="${j.id}">✓ வண்டி எடுத்தாச்சு</button>`;
-    else if (j.status === 'picked') { const ck = S.chk[j.id] || {}, r = S.rate[j.id] || 0, cust = CUSTOMER_TYPES.includes(j.type);
-      act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.to, j.dropLL)}" target="_blank" rel="noopener">🗺️ Drop இடத்துக்கு வழி</a>${wa}</div>
-       <div class="box"><b>Drop-ல வண்டியை 4 பக்கமும் photo எடுங்க</b><div class="muted">முன், பின் photo-ல <b>number plate</b> தெரியணும்.</div>${sideSlots(j)}
-       <label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}" placeholder="${j.pickKm != null ? 'Pickup-ல ' + esc(j.pickKm) : ''}"></div>
-       <div class="box"><b>ஒப்படைச்சதை tick பண்ணுங்க</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(TA_CHECK[c] || c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>
-       <div class="box"><label for="rcv-${j.id}">வாங்கியவர் பெயர் *</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || (cust ? j.customer || '' : ''))}">
-         <label>வாங்கியவர் கையெழுத்து * (விரலால் கீழே போடச் சொல்லுங்க)</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
-         <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">கையெழுத்து அழி</button></div></div>
-       <div class="muted" style="margin-top:8px">⭐ Delivered அழுத்தின பிறகு, customer-க்கு rating link அனுப்ப button வரும் (இன்னைக்கு முடிஞ்ச வேலைகள்-ல).</div>
-       <div id="m-${j.id}"></div><button class="btn big green" data-act="delivered" data-id="${j.id}">✓ ஒப்படைச்சாச்சு (Delivered)</button>`; }
+       ${stepBlock(j, 'pickup')}<div id="m-${j.id}"></div><button class="btn big purple" data-act="picked" data-id="${j.id}">✓ வண்டி எடுத்தாச்சு</button>`;
+    else if (j.status === 'picked') act = `<div class="acts"><a class="btn sm ghost" href="${navLink(j.to, j.dropLL)}" target="_blank" rel="noopener">🗺️ Drop இடத்துக்கு வழி</a>${wa}</div>
+       ${stepBlock(j, 'drop')}${CUSTOMER_TYPES.includes(j.type) ? '<div class="muted" style="margin-top:8px">⭐ ஒப்படைச்ச பிறகு customer-க்கு rating link அனுப்ப button வரும் (இன்னைக்கு முடிஞ்ச வேலைகள்-ல).</div>' : ''}
+       <div id="m-${j.id}"></div><button class="btn big green" data-act="delivered" data-id="${j.id}">✓ ஒப்படைச்சாச்சு (Delivered)</button>`;
     return jobCard(j, 'driver').replace(/<\/div>$/, act + '</div>'); }).join('')
     : '<div class="card muted">இப்போ வேலை இல்ல. புது வேலை வந்தா இங்க தானா தெரியும்.</div>';
   el.querySelectorAll('canvas.sig').forEach(initSig);
   if (!onDuty && S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) startWatch();
+  if (S.myActive.some(j => j.status === 'started' || j.status === 'picked')) getDetector().catch(() => {});
   const dn = $('#dDone'); if (dn) dn.innerHTML = S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.from)} → ${esc(j.to)}</div>
       ${j.custPhone && j.rateKey ? `<div class="acts"><a class="btn sm wa" href="${waLink(j.custPhone, rateMsg(j))}" target="_blank" rel="noopener">⭐ Customer-க்கு rating link அனுப்பு</a></div>` : ''}</div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>'; }
 function initSig(cv){ const id = cv.dataset.id, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -1075,16 +1131,28 @@ function driverChange(e){ const t = e.target, id = t.dataset.id; if (!id) return
     const age = mins(Date.now() - (f.lastModified || Date.now()));
     if (age > PHOTO_MAX_AGE_MIN) { t.value = ''; if (msg) msg.innerHTML = `<div class="err">இது பழைய photo (${dur(age)} முன்னாடி எடுத்தது). இப்போ camera-ல புதுசா எடுங்க.</div>`; return; }
     if (msg) msg.innerHTML = '';
-    const fs = S.files[id] ||= {}; if (fs[t.dataset.side]) URL.revokeObjectURL(fs[t.dataset.side].url);
-    fs[t.dataset.side] = { file:f, url:URL.createObjectURL(f), takenAt:new Date(f.lastModified || Date.now()) }; renderMyJobs(); }
+    const side = t.dataset.side, fs = S.files[id] ||= {}; if (fs[side]) URL.revokeObjectURL(fs[side].url);
+    const entry = fs[side] = { file:f, url:URL.createObjectURL(f), takenAt:new Date(f.lastModified || Date.now()), ai:'checking' }; renderMyJobs();
+    const j = S.myActive.find(x => x.id === id);
+    vehicleCheck(f).then(r => { if (fs[side] !== entry) return; const key = id + side;
+      if (r.ran && !r.ok) { AI.fails[key] = (AI.fails[key] || 0) + 1;
+        if (AI.fails[key] < 2) { URL.revokeObjectURL(entry.url); delete fs[side]; renderMyJobs(); const m2 = document.getElementById('m-'+id);
+          if (m2) m2.innerHTML = `<div class="err">🤖 ${TA_SIDE[side]} photo-ல வண்டி தெரியல. வண்டி முழுசா தெரியுற மாதிரி மறுபடி எடுங்க.</div>`; return; }
+        entry.ai = 'no'; } else entry.ai = r.ran ? 'yes' : 'skip';
+      renderMyJobs();
+      if ((side === 'front' || side === 'back') && entry.ai !== 'no' && j) { entry.plate = { pending:true }; readPlate(f, j.vehicleNo).then(p => { if (fs[side] === entry) { entry.plate = p; renderMyJobs(); } }); } }); }
   if (t.dataset.c) { (S.chk[id] ||= {})[t.dataset.c] = t.checked; } }
 async function driverClick(e){ const b = e.target.closest('button[data-act]'); if (!b) return;
   const j = S.myActive.find(x => x.id === b.dataset.id); if (!j) return; const act = b.dataset.act, msg = document.getElementById('m-'+j.id);
   if (act === 'rate') { S.rate[j.id] = +b.dataset.n; return renderMyJobs(); }
   if (act === 'sigclear') { delete S.sig[j.id]; return renderMyJobs(); }
   const fs = S.files[j.id] || {}, missing = [];
-  if (act !== 'started') SIDES.forEach(([k]) => { if (!fs[k]) missing.push(TA_SIDE[k] + ' photo'); });
-  if (act === 'delivered') { if (!(S.chk[j.id] || {}).Keys) missing.push('சாவி tick'); if (!(S.rcv[j.id] || (CUSTOMER_TYPES.includes(j.type) ? j.customer : '') || '').trim()) missing.push('வாங்கியவர் பெயர்'); if (!S.sig[j.id]) missing.push('கையெழுத்து'); }
+  const step = act === 'picked' ? 'pickup' : 'drop', nd = act === 'started' ? null : need(j, step);
+  if (nd && nd.photos) SIDES.forEach(([k]) => { if (!fs[k]) missing.push(TA_SIDE[k] + ' photo'); });
+  if (nd && nd.keys && !(S.chk[j.id] || {}).Keys) missing.push('சாவி tick');
+  if (nd && nd.name && !(S.rcv[j.id] || (nd.cust ? j.customer : '') || '').trim()) missing.push(step === 'pickup' ? 'கொடுத்தவர் பெயர்' : 'வாங்கியவர் பெயர்');
+  if (nd && nd.sign && !S.sig[j.id]) missing.push('கையெழுத்து');
+  if (act !== 'started' && SIDES.some(([k]) => fs[k] && fs[k].ai === 'checking')) { if (msg) msg.innerHTML = '<div class="warn">🤖 AI photo check நடக்குது… 2 second காத்திருந்து மறுபடி அழுத்துங்க.</div>'; return; }
   if (missing.length) { if (msg) msg.innerHTML = `<div class="err">இது இன்னும் வேணும்: ${esc(missing.join(', '))}</div>`; return; }
   busy(b, true, 'Location எடுக்குது…');
   try {
@@ -1107,24 +1175,26 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
       await setDoc(doc(db,'attendance', S.me.id + '_' + today()), { driverId:S.me.id, name:S.me.name, date:today(), status:'in', inAt:serverTimestamp(), inLoc:pos,
         inPlace:'Direct start – ' + j.vehicleNo + ' pickup', inDist: j.pickupLL ? Math.round(distM(j.pickupLL, pos)) : null, direct:true, leftHomeAt: j.startedAt || null, homeLoc: j.startLoc || null }); }
     if (act === 'started') { upd.startedAt = serverTimestamp(); upd.startLoc = pos; if (!onDutyNow) { upd.startFromHome = true; upd.homeDist = homeDist; upd.fromHome = fromHome; } }
-    else { const pre = act === 'picked' ? 'pickup' : 'drop'; let n = 0;
-      const stale = SIDES.filter(([k]) => mins(Date.now() - fs[k].takenAt.getTime()) > 60);
+    else { const pre = step; let n = 0; const have = SIDES.filter(([k]) => fs[k]);
+      const stale = have.filter(([k]) => mins(Date.now() - fs[k].takenAt.getTime()) > 60);
       if (stale.length) { stale.forEach(([k]) => { URL.revokeObjectURL(fs[k].url); delete fs[k]; }); renderMyJobs(); throw new Error('சில photo 1 மணி நேரத்துக்கு மேல பழசு. மறுபடி எடுங்க: ' + stale.map(([k]) => TA_SIDE[k]).join(', ')); }
-      for (const [k, side] of SIDES) { n++; b.textContent = `Photo அனுப்புது ${n}/4…`;
+      for (const [k, side] of have) { n++; b.textContent = `Photo அனுப்புது ${n}/${have.length}…`;
         const stamp = [`${j.vehicleNo} · ${pre === 'pickup' ? 'PICKUP' : 'DROP'} · ${side}`, `${fs[k].takenAt.toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})} · ${S.me.name}`, pos ? `GPS ${pos.lat}, ${pos.lng}` : 'GPS: not available'];
         const data = await compress(fs[k].file, 800, 0.55, stamp);
         await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step:`${pre}-${k}`, data, at:serverTimestamp(), loc:pos }); }
+      if (nd.sign) { b.textContent = 'கையெழுத்து அனுப்புது…';
+        await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step: pre === 'pickup' ? 'signature-pickup' : 'signature', data:S.sig[j.id], at:serverTimestamp(), loc:pos }); }
       const kmv = S.kms[j.id] !== undefined && S.kms[j.id] !== '' ? Number(S.kms[j.id]) : null;
-      if (act === 'picked') { upd.pickedAt = serverTimestamp(); upd.pickLoc = pos; upd.pickPhoto = true; if (kmv != null) upd.pickKm = kmv; }
+      const who = nd.name ? (S.rcv[j.id] || (nd.cust ? j.customer : '') || '').trim() : '';
+      if (act === 'picked') { Object.assign(upd, { pickedAt:serverTimestamp(), pickLoc:pos, pickPhoto:true });
+        if (have.length) upd.aiPick = aiSummary(fs, have); if (kmv != null) upd.pickKm = kmv;
+        if (nd.cust) Object.assign(upd, { handedBy:who, pickSign:true, pickChecklist:S.chk[j.id] || {} }); }
       else { if (kmv != null && j.pickKm != null && kmv < j.pickKm) throw new Error('Drop KM, pickup KM (' + j.pickKm + ')-ஐ விட குறைவா இருக்கக்கூடாது.');
-        b.textContent = 'கையெழுத்து அனுப்புது…';
-        await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step:'signature', data:S.sig[j.id], at:serverTimestamp(), loc:pos });
-        Object.assign(upd, { deliveredAt:serverTimestamp(), dropLoc:pos, dropPhoto:true, signature:true, checklist:S.chk[j.id] || {},
-          receivedBy:(S.rcv[j.id] || j.customer || '').trim(), rateKey: rndKey() });
-        if (kmv != null) upd.dropKm = kmv; } }
+        Object.assign(upd, { deliveredAt:serverTimestamp(), dropLoc:pos, dropPhoto:true, signature:true, receivedBy:who, rateKey: rndKey() });
+        if (nd.keys) upd.checklist = S.chk[j.id] || {}; if (have.length) upd.aiDrop = aiSummary(fs, have); if (kmv != null) upd.dropKm = kmv; } }
     await updateDoc(doc(db,'jobs',j.id), upd);
     Object.values(fs).forEach(f => URL.revokeObjectURL(f.url)); delete S.files[j.id]; delete S.kms[j.id];
-    if (act === 'delivered') { delete S.sig[j.id]; delete S.chk[j.id]; delete S.rcv[j.id]; delete S.rate[j.id]; delete S.fbk[j.id]; }
+    if (act !== 'started') { delete S.sig[j.id]; delete S.chk[j.id]; delete S.rcv[j.id]; }
     if (pos) sendLoc(pos, true);
   } catch(err) { if (msg) msg.innerHTML = `<div class="err">${esc(friendly(err))}</div>`; busy(b, false); } }
 
