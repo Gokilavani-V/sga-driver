@@ -295,6 +295,8 @@ const CAP = window.Capacitor;
 const NATIVE = !!(CAP && CAP.isNativePlatform && CAP.isNativePlatform());
 const BG = NATIVE && CAP.registerPlugin ? CAP.registerPlugin('BackgroundGeolocation') : null;
 const LNOTE = NATIVE && CAP.registerPlugin ? CAP.registerPlugin('LocalNotifications') : null;
+const SETUP = NATIVE && CAP.registerPlugin && (!CAP.isPluginAvailable || CAP.isPluginAvailable('SgaSetup')) ? CAP.registerPlugin('SgaSetup') : null;
+const AUTOSTART_MAKERS = ['xiaomi','redmi','poco','oppo','realme','oneplus','vivo','iqoo','huawei','honor','samsung'];
 if (NATIVE) { // open maps / WhatsApp / phone links in their own apps
   document.addEventListener('click', e => { const a = e.target.closest('a[href]'); if (!a) return; const h = a.getAttribute('href') || '';
     if (/^(tel:|mailto:|https?:\/\/(?!gokilavani-v\.github\.io))/i.test(h) || a.target === '_blank') { e.preventDefault(); location.href = a.href; } }, true); }
@@ -687,6 +689,7 @@ function renderLive(){
       ${j ? `<div style="margin-top:6px">${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]}</span> <b>${esc(j.vehicleNo)}</b> ${esc(j.model||'')}<br><span class="muted">${esc(j.from)} → ${esc(j.to)}</span></div>
         ${j.status === 'started' ? legTxt(leg(j,'pickup'), (j.allowDirect ? 'Home' : 'Start') + ' → pickup') : j.status === 'picked' ? legTxt(leg(j,'drop'), 'Pickup → drop') : ''}` : ''}
       ${l && st.k !== 'off' && st.k !== 'out' && toDate(l.at) && mins(Date.now() - toDate(l.at).getTime()) > LOC_EVERY_MIN * 3 + 2 ? `<div class="warn" style="margin-top:8px;background:#f1f3f4;border-color:#9aa0a6;color:#3c4043">📵 Location not coming for <b>${ago(l.at)}</b>. Map shows the <b>old place</b>. Ask driver to open the SGA Driver app (APK) and keep location "Allow all the time".</div>` : ''}
+      ${l && l.ph && (!l.ph.bg || !l.ph.bat || !l.ph.gps) ? `<div class="muted" style="margin-top:6px;color:var(--red)">📱 Phone setup pending: ${[!l.ph.gps && 'GPS off', !l.ph.bg && 'location not "all the time"', !l.ph.bat && 'battery saver on'].filter(Boolean).join(', ')}</div>` : ''}
       <div class="loc-line">${l ? `📍 ${l.src === 'apk' ? '<b style="color:var(--green)">Live (app)</b> · last move' : 'Last location'}: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
       ${idle ? `<div class="warn" style="margin-top:8px">⚠️ ${idle.kind === 'still' ? `At the same place for <b>${dur(idle.m)}</b> (since ${fmtTime(idle.since)})` : `No location update for <b>${dur(idle.m)}</b> – app closed or phone locked`}</div>` : ''}
       <div class="acts">${l ? `<button class="btn sm ghost" data-focus="${d.id}">🔍 Show on map</button>` : ''}${l ? `<a class="btn sm ghost" href="${mapLink(l)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}
@@ -1091,10 +1094,11 @@ function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
     $('#inBtn').onclick = checkIn; return; }
   if (a.status === 'in') { startWatch();
     el.innerHTML = `<div class="card hero on"><div class="row"><div class="big-status">டியூட்டியில் இருக்கீங்க ✓</div><span class="muted">Check in: ${fmtTime(a.inAt)} · ${esc(a.inPlace || '')}</span></div>
+      <div id="phoneSetup"></div>
       <div class="loc-line muted" id="locLine">${BG ? '📍 Phone lock-லயும் location போகும் (mela notification irukkum)' : (S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்')}</div>
       <details style="margin-top:10px"><summary style="font-size:14px">Check out (வேலை முடிஞ்சதும்)</summary>
         <div id="outMsg"></div><button class="btn big red" id="outBtn">Check out (வேலை முடிவு)</button></details></div>`;
-    $('#outBtn').onclick = checkOut; return; }
+    $('#outBtn').onclick = checkOut; checkPhone(); return; }
   stopWatch();
   el.innerHTML = `<div class="card hero done"><div class="big-status">இன்னைக்கு வேலை முடிஞ்சது ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
 async function checkIn(){ const btn = $('#inBtn'), msg = $('#inMsg'); busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
@@ -1259,6 +1263,30 @@ function renderMyExp(){ const el = $('#xList'); if (!el) return; const tot = s =
   el.innerHTML = `<div class="chips"><div class="chip"><b>${rupee(tot('approved'))}</b>அனுமதி</div><div class="chip"><b>${rupee(tot('pending'))}</b>காத்திருக்கு</div><div class="chip"><b>${rupee(tot('rejected'))}</b>நிராகரிப்பு</div></div>` +
     (S.myExp.length ? S.myExp.map(x => `<div class="card"><div class="row"><b>${rupee(x.amount)} · ${esc(x.type)}</b><span class="badge b-${x.status}">${TA_EXP[x.status] || esc(x.status)}</span></div><div class="muted">${esc(x.date)}${x.vehicleNo ? ' · ' + esc(x.vehicleNo) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div>`).join('') : '<p class="muted">இந்த மாசம் செலவு இல்ல.</p>'); }
 
+/* one-time phone setup (APK only): location always, battery, auto start, GPS */
+async function checkPhone(){ const el = $('#phoneSetup'); if (!SETUP || !el) return;
+  let st; try { st = await SETUP.status(); } catch(e) { el.innerHTML = ''; return; }
+  const auto = AUTOSTART_MAKERS.some(m => (st.maker || '').includes(m)); let autoDone = false; try { autoDone = localStorage.autoStartDone === '1'; } catch(e) {}
+  S.phone = { bg:!!st.bg, bat:!!st.battery, gps:!!st.gps };
+  const items = [
+    ['gps', st.gps, 'GPS / Location ON பண்ணுங்க', 'GPS ON பண்ண'],
+    ['loc', st.bg, 'Location → <b>"எப்போதும் அனுமதி / Allow all the time"</b> தேர்ந்தெடுங்க', 'Location அனுமதி'],
+    ['bat', st.battery, 'Battery கட்டுப்பாடு நீக்கணும் → <b>Allow</b> அழுத்துங்க', 'Battery அனுமதி'],
+    ...(auto ? [['auto', autoDone, '<b>Auto start / Background</b>-ல SGA Driver-ஐ ON பண்ணுங்க, பிறகு திரும்ப வாங்க', 'Auto start திற']] : [])];
+  const bad = items.filter(i => !i[1]);
+  if (!bad.length) { el.innerHTML = '<div class="muted" style="margin-top:8px">📱 Phone setup சரி ✓ – lock ஆனாலும் location போகும்</div>'; return; }
+  el.innerHTML = `<div class="warn" style="margin-top:10px"><b>📱 Phone setup – ${bad.length} மீதி இருக்கு</b><div class="muted">இது ஒரு தடவை மட்டும். இல்லன்னா phone lock ஆனதும் location நின்னுடும்.</div>
+    ${items.map(([k, ok, t, b]) => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px"><span>${ok ? '✅' : '❌'} ${t}</span>${ok ? '' : `<button class="btn sm blue" data-ph="${k}">${b}</button>`}</div>`).join('')}
+    ${auto && !autoDone ? '<div style="text-align:right;margin-top:6px"><button class="btn sm ghost" data-ph="autodone">Auto start ON பண்ணிட்டேன் ✓</button></div>' : ''}</div>`;
+  el.querySelectorAll('[data-ph]').forEach(btn => btn.onclick = async () => { const k = btn.dataset.ph;
+    try { if (k === 'gps') await SETUP.openGps();
+      else if (k === 'loc') { if (S.locAsked) await SETUP.openAppSettings(); else { S.locAsked = true; await SETUP.askLocation(); } }
+      else if (k === 'bat') await SETUP.askBattery();
+      else if (k === 'auto') await SETUP.openAutostart();
+      else if (k === 'autodone') { try { localStorage.autoStartDone = '1'; } catch(e) {} }
+    } catch(e) {} setTimeout(checkPhone, 1500); }); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkPhone, 600); });
+
 /* live location while app is open and on duty, with idle detection */
 function sendLoc(pos, force, reset){ const now = Date.now();
   if (!force && now - S.lastSent < LOC_EVERY_MIN*60000) return; S.lastSent = now;
@@ -1270,7 +1298,7 @@ function sendLoc(pos, force, reset){ const now = Date.now();
   const still = mins(now - anc.since.getTime());
   if (still >= IDLE_MIN && !anc.logged && S.myAtt && S.myAtt.status === 'in') { anc.logged = true;
     addDoc(collection(db,'events'), { type:'idle', driverId:S.me.id, name:S.me.name, date:today(), since:Timestamp.fromDate(anc.since), at:serverTimestamp(), lat:anc.lat, lng:anc.lng, mins:still }).catch(() => {}); }
-  const lastLoc = { lat:pos.lat, lng:pos.lng, acc:pos.acc, at:serverTimestamp(), sLat:anc.lat, sLng:anc.lng, since:Timestamp.fromDate(anc.since), idleLogged:anc.logged, src: BG ? 'apk' : 'web' };
+  const lastLoc = { lat:pos.lat, lng:pos.lng, acc:pos.acc, at:serverTimestamp(), sLat:anc.lat, sLng:anc.lng, since:Timestamp.fromDate(anc.since), idleLogged:anc.logged, src: BG ? 'apk' : 'web', ...(S.phone ? { ph:S.phone } : {}) };
   S.me.lastLoc = { ...lastLoc, at:Timestamp.fromDate(new Date()) };
   updateDoc(doc(db,'users',S.me.id), { lastLoc })
     .then(() => { S.lastPos = { at:new Date() }; const l = $('#locLine'); if (l) l.textContent = '📍 Location அனுப்பியாச்சு'; }).catch(() => {}); }
