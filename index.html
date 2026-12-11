@@ -539,19 +539,20 @@ function startAdmin(){
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
   showTab(S.tab);
   S.map = L.map('map').setView([11.0168, 76.9558], 11);
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
   const LAYERS = {
-    'Street': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom:20, subdomains:'abcd', attribution:'© OpenStreetMap © CARTO' }),
-    'Satellite': L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
-                               L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom:20, subdomains:'abcd' })]),
-    'Esri Street': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
+    'Street': L.tileLayer(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
+    'Satellite': L.layerGroup([L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
+                               L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom:19 }),
+                               L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom:19 })]),
     'OSM': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' })
   };
-  let pick = 'Street'; try { if (LAYERS[localStorage.mapLayer]) pick = localStorage.mapLayer; } catch(e) {}
+  let pick = 'Street'; try { if (LAYERS[localStorage.mapLayer2]) pick = localStorage.mapLayer2; } catch(e) {}
   LAYERS[pick].addTo(S.map);
   L.control.layers(LAYERS, null, { position:'topright' }).addTo(S.map);
-  S.map.on('baselayerchange', e => { try { localStorage.mapLayer = e.name; } catch(x) {} });
+  S.map.on('baselayerchange', e => { try { localStorage.mapLayer2 = e.name; } catch(x) {} });
   // if a tile server fails, switch to the next one automatically
-  const order = ['Street','Esri Street','OSM']; let errs = 0;
+  const order = ['Street','OSM']; let errs = 0;
   Object.entries(LAYERS).forEach(([n, l]) => { if (!l.on || n === 'Satellite') return; l.on('tileerror', () => { if (++errs < 6 || !S.map.hasLayer(l)) return; errs = 0;
     const nx = order[(order.indexOf(n) + 1) % order.length]; S.map.removeLayer(l); LAYERS[nx].addTo(S.map); }); });
   [200, 800, 2000].forEach(t => setTimeout(() => S.map && S.map.invalidateSize(), t));
