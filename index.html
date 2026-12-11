@@ -592,6 +592,8 @@ function idleOf(d){ const a = S.att[d.id], l = d.lastLoc; if (!a || a.status !==
   if (l.src === 'apk') { const still = since ? mins(Date.now() - since.getTime()) : 0; return still >= IDLE_MIN ? { kind:'still', m:still, since } : null; }
   const stale = at ? mins(Date.now() - at.getTime()) : 0;
   if (stale >= IDLE_MIN) return STALE_ALERT ? { kind:'stale', m:stale } : null;
+  // web app: only trust "same place" if a fresh location came recently (phone was open and really still there)
+  if (stale > LOC_EVERY_MIN * 2 + 3) return null;
   const still = since ? mins(Date.now() - since.getTime()) : 0;
   if (still >= IDLE_MIN) return { kind:'still', m:still, since };
   return null; }
