@@ -538,7 +538,12 @@ function startAdmin(){
   bindLogout();
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
   showTab(S.tab);
-  S.map = L.map('map').setView([11.0168, 76.9558], 11);
+  S.map = L.map('map', { zoomSnap:0.25, zoomDelta:0.5, wheelPxPerZoomLevel:90, maxZoom:19 }).setView([11.0168, 76.9558], 11);
+  const Fit = L.Control.extend({ options:{ position:'topleft' }, onAdd(){ const b = L.DomUtil.create('a', 'leaflet-bar'); b.href = '#'; b.title = 'Show all drivers'; b.textContent = '⤢';
+    b.style.cssText = 'display:block;width:30px;height:30px;line-height:30px;text-align:center;background:#fff;font-size:18px;color:#333;text-decoration:none';
+    L.DomEvent.on(b, 'click', e => { L.DomEvent.stop(e); const pts = Object.values(S.markers).map(m => m.getLatLng()); if (!pts.length) return;
+      pts.length === 1 ? S.map.flyTo(pts[0], 16) : S.map.flyToBounds(L.latLngBounds(pts).pad(0.2), { maxZoom:16 }); }); return b; } });
+  new Fit().addTo(S.map);
   const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
   const LAYERS = {
     'Street': L.tileLayer(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }),
@@ -648,6 +653,8 @@ function driverState(d){ const a = S.att[d.id], job = activeJobOf(d.id);
 const COLORS = { onjob:'#1a73e8', free:'#0f9d58', out:'#5f6368', off:'#80868b' };
 function idleOf(d){ const a = S.att[d.id], l = d.lastLoc; if (!a || a.status !== 'in' || !l || !l.lat) return null;
   const at = toDate(l.at), since = toDate(l.since);
+  const old = at ? mins(Date.now() - at.getTime()) : 999;
+  if (l.src === 'apk' && old > LOC_EVERY_MIN * 3 + 2) return STALE_ALERT ? { kind:'stale', m:old } : null;
   if (l.src === 'apk') { const still = since ? mins(Date.now() - since.getTime()) : 0; return still >= IDLE_MIN ? { kind:'still', m:still, since } : null; }
   const stale = at ? mins(Date.now() - at.getTime()) : 0;
   if (stale >= IDLE_MIN) return STALE_ALERT ? { kind:'stale', m:stale } : null;
@@ -679,16 +686,20 @@ function renderLive(){
       ${a ? `<div class="muted" style="margin-top:6px">In ${fmtTime(a.inAt)} at <b>${esc(a.inPlace || 'unknown place')}</b>${a.direct ? ' <span class="badge b-direct">Direct start</span>' : ''}${a.status==='out' ? ` · Out ${fmtTime(a.outAt)} ${a.outAway ? `<span class="red-txt">away from office (${kmTxt(a.outDist)})</span>` : 'at ' + esc(a.outPlace || '')}` : ''}</div>` : ''}
       ${j ? `<div style="margin-top:6px">${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]}</span> <b>${esc(j.vehicleNo)}</b> ${esc(j.model||'')}<br><span class="muted">${esc(j.from)} → ${esc(j.to)}</span></div>
         ${j.status === 'started' ? legTxt(leg(j,'pickup'), (j.allowDirect ? 'Home' : 'Start') + ' → pickup') : j.status === 'picked' ? legTxt(leg(j,'drop'), 'Pickup → drop') : ''}` : ''}
+      ${l && st.k !== 'off' && st.k !== 'out' && toDate(l.at) && mins(Date.now() - toDate(l.at).getTime()) > LOC_EVERY_MIN * 3 + 2 ? `<div class="warn" style="margin-top:8px;background:#f1f3f4;border-color:#9aa0a6;color:#3c4043">📵 Location not coming for <b>${ago(l.at)}</b>. Map shows the <b>old place</b>. Ask driver to open the SGA Driver app (APK) and keep location "Allow all the time".</div>` : ''}
       <div class="loc-line">${l ? `📍 ${l.src === 'apk' ? '<b style="color:var(--green)">Live (app)</b> · last move' : 'Last location'}: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
       ${idle ? `<div class="warn" style="margin-top:8px">⚠️ ${idle.kind === 'still' ? `At the same place for <b>${dur(idle.m)}</b> (since ${fmtTime(idle.since)})` : `No location update for <b>${dur(idle.m)}</b> – app closed or phone locked`}</div>` : ''}
-      <div class="acts">${l ? `<a class="btn sm ghost" href="${mapLink(l)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}
+      <div class="acts">${l ? `<button class="btn sm ghost" data-focus="${d.id}">🔍 Show on map</button>` : ''}${l ? `<a class="btn sm ghost" href="${mapLink(l)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}
         ${d.gmapsLink ? `<a class="btn sm blue" href="${esc(d.gmapsLink)}" target="_blank" rel="noopener">Live map</a>` : ''}
         <a class="btn sm ghost" href="tel:${esc(d.phone)}">Call</a></div></div>`; }).join('')
     : '<div class="card muted">No drivers yet. Add them in the Users tab.</div>';
+  $('#liveList').querySelectorAll('[data-focus]').forEach(b => b.onclick = () => { const m = S.markers[b.dataset.focus]; if (!m || !S.map) return;
+    $('#map').scrollIntoView({behavior:'smooth', block:'center'}); S.map.flyTo(m.getLatLng(), 17, {duration:0.8}); m.openPopup(); });
   if (!S.map) return;
   const seen = {};
   ds.forEach(({d, st, idle}) => { const l = d.lastLoc; if (!l || !l.lat) return; seen[d.id] = 1;
-    const icon = L.divIcon({className:'pin', html:`<span style="background:${idle ? '#e8710a' : COLORS[st.k]}">${esc(d.name)}${idle ? ' ⚠' : ''}</span>`, iconSize:null});
+    const age = toDate(l.at) ? mins(Date.now() - toDate(l.at).getTime()) : 999, old = age > LOC_EVERY_MIN * 3 + 2;
+    const icon = L.divIcon({className:'pin', html:`<span style="background:${old ? '#9aa0a6' : idle ? '#e8710a' : COLORS[st.k]};${old ? 'border:2px dashed #fff;opacity:.85' : ''}">${esc(d.name)}${old ? ' · ' + (age >= 60 ? Math.floor(age/60) + 'h' : age + 'm') + ' old' : idle ? ' ⚠' : ''}</span>`, iconSize:null});
     const pop = `<b>${esc(d.name)}</b><br>${esc(st.t)}<br>${st.job ? esc(st.job.vehicleNo)+'<br>' : ''}Updated ${ago(l.at)}`;
     if (S.markers[d.id]) S.markers[d.id].setLatLng([l.lat, l.lng]).setIcon(icon).setPopupContent(pop);
     else S.markers[d.id] = L.marker([l.lat, l.lng], {icon}).addTo(S.map).bindPopup(pop); });
@@ -1265,7 +1276,7 @@ function sendLoc(pos, force, reset){ const now = Date.now();
     .then(() => { S.lastPos = { at:new Date() }; const l = $('#locLine'); if (l) l.textContent = '📍 Location அனுப்பியாச்சு'; }).catch(() => {}); }
 function startWatch(){
   if (BG) { if (S.bgId) return; S.bgId = 'pending';
-    BG.addWatcher({ backgroundTitle:'SGA Driver – tracking ON', backgroundMessage:'Duty நேரத்துல location SGA-க்கு போகுது. Check out பண்ணா நின்னுடும்.', requestPermissions:true, stale:false, distanceFilter:20 },
+    BG.addWatcher({ backgroundTitle:'SGA Driver – tracking ON', backgroundMessage:'Duty நேரத்துல location SGA-க்கு போகுது. Check out பண்ணா நின்னுடும்.', requestPermissions:true, stale:false, distanceFilter:0 },
       (loc, err) => { if (err) { if (err.code === 'NOT_AUTHORIZED' && confirm('Location permission வேணும். Settings open பண்ணட்டுமா?')) BG.openSettings(); return; }
         if (loc) sendLoc({ lat:+loc.latitude.toFixed(6), lng:+loc.longitude.toFixed(6), acc:Math.round(loc.accuracy || 0) }, false); })
       .then(id => { if (S.bgId === 'pending') S.bgId = id; else BG.removeWatcher({ id }).catch(() => {}); }).catch(() => { S.bgId = null; });
