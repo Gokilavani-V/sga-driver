@@ -1310,6 +1310,18 @@ function armReminder(){ if (!LNOTE || !S.myAtt || S.myAtt.status !== 'in') retur
   try { LNOTE.schedule({ notifications:[{ id:REMIND_ID, title:'⚠️ SGA Driver app மூடிடுச்சு', body:'Duty நேரத்துல app-ஐ மூடக்கூடாது. இங்க தொட்டு திறங்க.', schedule:{ at:new Date(now + (APP_CLOSED_MIN - 3) * 60000), allowWhileIdle:true } }] }).catch(() => {}); } catch(e) {} }
 function disarmReminder(){ S.armAt = 0; if (LNOTE) try { LNOTE.cancel({ notifications:[{ id:REMIND_ID }] }).catch(() => {}); } catch(e) {} }
 
+/* APK in background: write location with a plain HTTPS call (the Firestore SDK connection sleeps when the phone is locked) */
+function fv(v){ if (v == null) return { nullValue:null }; if (typeof v === 'boolean') return { booleanValue:v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue:String(v) } : { doubleValue:v }; if (typeof v === 'string') return { stringValue:v };
+  if (v instanceof Date) return { timestampValue:v.toISOString() }; if (v && typeof v.toDate === 'function') return { timestampValue:v.toDate().toISOString() };
+  const f = {}; Object.entries(v).forEach(([k, x]) => { if (x !== undefined) f[k] = fv(x); }); return { mapValue:{ fields:f } }; }
+async function restLoc(lastLoc){ const u = auth.currentUser; if (!u) throw new Error('no user'); const tok = await u.getIdToken();
+  const { at, ...rest } = lastLoc, P = 'projects/' + firebaseConfig.projectId + '/databases/(default)/documents';
+  const r = await fetch('https://firestore.googleapis.com/v1/' + P + ':commit', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + tok },
+    body: JSON.stringify({ writes:[{ update:{ name:P + '/users/' + u.uid, fields:{ lastLoc:fv(rest) } }, updateMask:{ fieldPaths:['lastLoc'] },
+      updateTransforms:[{ fieldPath:'lastLoc.at', setToServerValue:'REQUEST_TIME' }] }] }) });
+  if (!r.ok) throw new Error('rest ' + r.status); }
+
 /* live location while app is open and on duty, with idle detection */
 function sendLoc(pos, force, reset){ const now = Date.now();
   if (!force && now - S.lastSent < LOC_EVERY_MIN*60000) return; S.lastSent = now;
@@ -1323,7 +1335,7 @@ function sendLoc(pos, force, reset){ const now = Date.now();
     addDoc(collection(db,'events'), { type:'idle', driverId:S.me.id, name:S.me.name, date:today(), since:Timestamp.fromDate(anc.since), at:serverTimestamp(), lat:anc.lat, lng:anc.lng, mins:still }).catch(() => {}); }
   const lastLoc = { lat:pos.lat, lng:pos.lng, acc:pos.acc, at:serverTimestamp(), sLat:anc.lat, sLng:anc.lng, since:Timestamp.fromDate(anc.since), idleLogged:anc.logged, src: BG ? 'apk' : 'web', app: APPINFO, ...(S.phone ? { ph:S.phone } : {}) };
   S.me.lastLoc = { ...lastLoc, at:Timestamp.fromDate(new Date()) };
-  updateDoc(doc(db,'users',S.me.id), { lastLoc })
+  (BG ? restLoc(lastLoc).catch(() => updateDoc(doc(db,'users',S.me.id), { lastLoc })) : updateDoc(doc(db,'users',S.me.id), { lastLoc }))
     .then(() => { S.lastPos = { at:new Date() }; armReminder(); const l = $('#locLine'); if (l) l.textContent = '📍 Location அனுப்பியாச்சு'; }).catch(() => {}); }
 function startWatch(){
   if (BG) { if (S.bgId) return; S.bgId = 'pending';
