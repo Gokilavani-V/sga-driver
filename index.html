@@ -1277,7 +1277,8 @@ function renderMyExp(){ const el = $('#xList'); if (!el) return; const tot = s =
 /* one-time phone setup (APK only): location always, battery, auto start, GPS */
 async function checkPhone(){ const el = $('#phoneSetup'); if (!SETUP || !el) return;
   let st; try { st = await SETUP.status(); } catch(e) { el.innerHTML = ''; return; }
-  const auto = AUTOSTART_MAKERS.some(m => (st.maker || '').includes(m)); let autoDone = false; try { autoDone = localStorage.autoStartDone === '1'; } catch(e) {}
+  const auto = AUTOSTART_MAKERS.some(m => (st.maker || '').includes(m)); let autoDone = false, batDone = false; try { autoDone = localStorage.autoStartDone === '1'; batDone = localStorage.batDone === '1'; } catch(e) {}
+  if (batDone) st.battery = true;  // Vivo/Oppo: own battery switch, Android check stays false
   S.phone = { bg:!!st.bg, bat:!!st.battery, gps:!!st.gps };
   const items = [
     ['gps', st.gps, 'GPS / Location ON பண்ணுங்க', 'GPS ON பண்ண'],
@@ -1288,12 +1289,14 @@ async function checkPhone(){ const el = $('#phoneSetup'); if (!SETUP || !el) ret
   if (!bad.length) { el.innerHTML = '<div class="muted" style="margin-top:8px">📱 Phone setup சரி ✓ – lock ஆனாலும் location போகும்</div>'; return; }
   el.innerHTML = `<div class="warn" style="margin-top:10px"><b>📱 Phone setup – ${bad.length} மீதி இருக்கு</b><div class="muted">இது ஒரு தடவை மட்டும். இல்லன்னா phone lock ஆனதும் location நின்னுடும்.</div>
     ${items.map(([k, ok, t, b]) => `<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:8px"><span>${ok ? '✅' : '❌'} ${t}</span>${ok ? '' : `<button class="btn sm blue" data-ph="${k}">${b}</button>`}</div>`).join('')}
+    ${!st.battery ? '<div style="text-align:right;margin-top:6px"><button class="btn sm ghost" data-ph="batdone">Battery / background ON பண்ணிட்டேன் ✓</button></div>' : ''}
     ${auto && !autoDone ? '<div style="text-align:right;margin-top:6px"><button class="btn sm ghost" data-ph="autodone">Auto start ON பண்ணிட்டேன் ✓</button></div>' : ''}</div>`;
   el.querySelectorAll('[data-ph]').forEach(btn => btn.onclick = async () => { const k = btn.dataset.ph;
     try { if (k === 'gps') await SETUP.openGps();
       else if (k === 'loc') { if (S.locAsked) await SETUP.openAppSettings(); else { S.locAsked = true; await SETUP.askLocation(); } }
       else if (k === 'bat') await SETUP.askBattery();
       else if (k === 'auto') await SETUP.openAutostart();
+      else if (k === 'batdone') { try { localStorage.batDone = '1'; } catch(e) {} }
       else if (k === 'autodone') { try { localStorage.autoStartDone = '1'; } catch(e) {} }
     } catch(e) {} setTimeout(checkPhone, 1500); }); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkPhone, 600); });
