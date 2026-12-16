@@ -421,7 +421,7 @@ async function renderLogin(msg=''){
 function header(){ const t = {admin:'SGA Driver Tracking', branch:'SGA Driver Requests', driver:'SGA Driver App'}[S.me.role] || 'SGA Driver App';
   setTimeout(showInstall, 0);
   return `<header><b><i>SGA</i>${t.replace('SGA ','')}</b><span><button class="link inst" style="display:none">📲 Install</button>${esc(S.me.name)} <button class="link" id="lo">Logout</button></span></header>`; }
-function bindLogout(){ $('#lo').onclick = async () => { clearSubs(); await signOut(auth); }; }
+function bindLogout(){ $('#lo').onclick = async () => { stopWatch(true); clearSubs(); await signOut(auth); }; }
 
 /* ======================= SHARED JOB CARD ======================= */
 function jobCard(j, mode){
@@ -701,7 +701,7 @@ function renderLive(){
       ${l && st.k !== 'off' && st.k !== 'out' && toDate(l.at) && mins(Date.now() - toDate(l.at).getTime()) > LOC_EVERY_MIN * 3 + 2 ? `<div class="warn" style="margin-top:8px;background:#f1f3f4;border-color:#9aa0a6;color:#3c4043">📵 Location not coming for <b>${ago(l.at)}</b>. Map shows the <b>old place</b>. Ask driver to open the SGA Driver app (APK) and keep location "Allow all the time".</div>` : ''}
       ${l && l.ph && (!l.ph.bg || !l.ph.bat || !l.ph.gps) ? `<div class="muted" style="margin-top:6px;color:var(--red)">📱 Phone setup pending: ${[!l.ph.gps && 'GPS off', !l.ph.bg && 'location not "all the time"', !l.ph.bat && 'battery saver on'].filter(Boolean).join(', ')}</div>` : ''}
       ${st.k === 'off' ? '<div class="muted" style="margin-top:6px">🚫 Not checked in today – no live location (map pin hidden). Location starts only after <b>Check in</b>.</div>' : ''}
-      <div class="loc-line">${l ? `📍 ${l.src === 'apk' ? '<b style="color:var(--green)">Live (APK app)</b> · last update' : '<b style="color:var(--red)">🌐 Browser, not APK</b>' + (l.app ? ` <span class="muted" style="font-size:11px">[cap:${l.app.cap ? 'Y' : 'N'} native:${l.app.native ? 'Y' : 'N'} bg:${l.app.bg ? 'Y' : 'N'} reg:${l.app.reg ? 'Y' : 'N'} ${esc(l.app.plugins || '')} · ${esc(l.app.ua || '')}]</span>` : '') + ' · last location'}: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
+      <div class="loc-line">${l ? `📍 ${l.src === 'apk' ? (l.svc ? '<b style="color:var(--green)">Live (APK service ✓)</b> · last update' : '<b style="color:var(--green)">Live (APK app)</b> · last update') : '<b style="color:var(--red)">🌐 Browser, not APK</b>' + (l.app ? ` <span class="muted" style="font-size:11px">[cap:${l.app.cap ? 'Y' : 'N'} native:${l.app.native ? 'Y' : 'N'} bg:${l.app.bg ? 'Y' : 'N'} reg:${l.app.reg ? 'Y' : 'N'} ${esc(l.app.plugins || '')} · ${esc(l.app.ua || '')}]</span>` : '') + ' · last location'}: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
       ${idle ? `<div class="warn" style="margin-top:8px">⚠️ ${idle.kind === 'still' ? `At the same place for <b>${dur(idle.m)}</b> (since ${fmtTime(idle.since)})` : `No location for <b>${dur(idle.m)}</b> – driver closed the app (swiped from recent apps) or internet off. Call the driver.`}</div>` : ''}
       <div class="acts">${l ? `<button class="btn sm ghost" data-focus="${d.id}">🔍 Show on map</button>` : ''}${l ? `<a class="btn sm ghost" href="${mapLink(l)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}
         ${d.gmapsLink ? `<a class="btn sm blue" href="${esc(d.gmapsLink)}" target="_blank" rel="noopener">Live map</a>` : ''}
@@ -1097,7 +1097,7 @@ function startDriver(){
     S.myExp = s.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (b.date||'').localeCompare(a.date||'')); renderMyExp(); }, e => console.error(e)));
 }
 function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
-  if (!a) { if (!S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) stopWatch();
+  if (!a) { if (!S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) stopWatch(S.myAtt !== undefined);
     const dj = S.myActive.find(j => j.allowDirect && j.status === 'assigned');
     el.innerHTML = `<div class="card hero"><div class="big-status">வணக்கம், ${esc(S.me.name)} 👋</div><p class="muted">Office / branch-க்கு வந்ததும் <b>Check in</b> அழுத்துங்க. வீடு, bus stop-ல இருந்து Check in ஆகாது. Location கேட்டா <b>Allow</b> குடுங்க.</p>
       ${dj ? `<div class="warn">🚗 இன்னைக்கு <b>${esc(dj.vehicleNo)}</b> – வீட்டிலிருந்து நேரா pickup (${esc(dj.from)}). கீழே job-ல <b>"வீட்டிலிருந்து கிளம்புறேன்"</b> அழுத்துங்க. Check in pickup இடத்துல தானா ஆகும்.</div>` : ''}
@@ -1109,11 +1109,11 @@ function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
       <div id="phoneSetup"></div>
       ${!NATIVE && /Android/i.test(navigator.userAgent) && /; wv\)/.test(navigator.userAgent) ? `<div class="err" style="margin-top:10px">⚠️ APK-ல background location ஆரம்பிக்கல. App-ஐ close பண்ணி திறங்க. இன்னும் வந்தா admin-கிட்ட சொல்லுங்க.</div>` : ''}
       ${!NATIVE && /Android/i.test(navigator.userAgent) && !/; wv\)/.test(navigator.userAgent) ? `<div class="err" style="margin-top:10px"><b>⚠️ இது Browser / shortcut. இதுல phone lock ஆனா location போகாது.</b><br>Phone-ல <b>SGA Driver APK</b> app-ஐ திறந்து அதுல Check in பண்ணுங்க. இந்த icon-ஐ remove பண்ணிடுங்க.<br><a class="btn sm blue" style="margin-top:8px" href="https://github.com/Gokilavani-V/sga-driver-apk/releases/latest/download/SGA-Driver.apk">📥 APK download</a></div>` : ''}
-      <div class="loc-line muted" id="locLine">${BG ? '📍 Phone lock-லயும் location போகும் (mela notification irukkum)' : (S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்')}</div>
+      <div class="loc-line muted" id="locLine">${S.nt === 'on' ? '📍 Live tracking ON – phone lock ஆனாலும் location போகும்' : BG ? '📍 Phone lock-லயும் location போகும் (mela notification irukkum)' : (S.lastPos ? '📍 Location அனுப்பியாச்சு' : '📍 App open-ஆ இருக்கும்போது location போகும்')}</div>
       <details style="margin-top:10px"><summary style="font-size:14px">Check out (வேலை முடிஞ்சதும்)</summary>
         <div id="outMsg"></div><button class="btn big red" id="outBtn">Check out (வேலை முடிவு)</button></details></div>`;
     $('#outBtn').onclick = checkOut; checkPhone(); return; }
-  stopWatch();
+  stopWatch(true);
   el.innerHTML = `<div class="card hero done"><div class="big-status">இன்னைக்கு வேலை முடிஞ்சது ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
 async function checkIn(){ const btn = $('#inBtn'), msg = $('#inMsg'); busy(btn, true, 'GPS எடுக்குது… (10 sec wait பண்ணுங்க)'); const pos = await getPos(40, 15000);
   if (!pos) { msg.innerHTML = '<div class="err">Location OFF-ஆ இருக்கு அல்லது block ஆகியிருக்கு. Phone Location ON பண்ணி, இந்த site-க்கு Allow குடுங்க. அப்புறம் மறுபடி Check in.</div>'; busy(btn, false); return; }
@@ -1125,6 +1125,7 @@ async function checkIn(){ const btn = $('#inBtn'), msg = $('#inMsg'); busy(btn, 
   else { const dj = S.myActive.find(j => j.allowDirect && j.status === 'assigned');
     if (dj && (!dj.pickupLL || distM(dj.pickupLL, pos) <= pickRadius(dj) + tol)) { direct = true; inPlace = 'Direct start – ' + dj.vehicleNo + ' pickup'; inDist = dj.pickupLL ? Math.round(distM(dj.pickupLL, pos)) : null; }
     else { msg.innerHTML = `<div class="err">நீங்க office / branch-ல இல்ல. அங்க வந்து Check in பண்ணுங்க.<br>பக்கத்துல இருக்குற இடம்: <b>${esc(np.p.name)}</b> – ${kmTxt(np.d)} தூரம். <span class="muted">(GPS ±${pos.acc} m)</span><br>Office-க்குள்ள இருந்தா வெளியே வந்து திறந்த இடத்துல மறுபடி Check in பண்ணுங்க. இன்னும் வந்தா admin-கிட்ட சொல்லுங்க.${dj && dj.pickupLL ? `<br>Direct start job: pickup இடம் ${kmTxt(distM(dj.pickupLL, pos))} தூரம்.` : ''}</div>`; busy(btn, false); return; } }
+  S.resetAnchor = true; S.nt = null;
   try { await setDoc(doc(db,'attendance', S.me.id + '_' + today()), { driverId:S.me.id, name:S.me.name, date:today(), status:'in', inAt:serverTimestamp(), inLoc:pos, inPlace, inDist, direct });
     if (pos) sendLoc(pos, true, true);
   } catch(e) { $('#inMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
@@ -1133,7 +1134,7 @@ async function checkOut(){ const btn = $('#outBtn');
   busy(btn, true, 'Location எடுக்குது…'); const pos = await getPos();
   const np = pos ? nearestPlace(pos) : null, atPlace = np && np.d <= (np.p.radius || CHECKIN_RADIUS_M) + Math.min(pos.acc || 0, 150);
   try { await updateDoc(doc(db,'attendance', S.me.id + '_' + today()), { status:'out', outAt:serverTimestamp(), outLoc:pos,
-      outPlace: atPlace ? np.p.name : (pos ? 'Away from office' : 'Location off'), outDist: np ? Math.round(np.d) : null, outAway: S.places.length ? !atPlace : false }); }
+      outPlace: atPlace ? np.p.name : (pos ? 'Away from office' : 'Location off'), outDist: np ? Math.round(np.d) : null, outAway: S.places.length ? !atPlace : false }); stopWatch(true); }
   catch(e) { $('#outMsg').innerHTML = `<div class="err">${esc(friendly(e))}</div>`; busy(btn, false); } }
 
 function stepBlock(j, step){ const n = need(j, step), ck = S.chk[j.id] || {}, here = step === 'pickup' ? 'Pickup' : 'Drop';
@@ -1299,14 +1300,14 @@ async function checkPhone(){ const el = $('#phoneSetup'); if (!SETUP || !el) ret
       else if (k === 'loc') { if (S.locAsked) await SETUP.openAppSettings(); else { S.locAsked = true; await SETUP.askLocation(); } }
       else if (k === 'bat') await SETUP.askBattery();
       else if (k === 'auto') await SETUP.openAutostart();
-      else if (k === 'batdone') { try { localStorage.batDone = '1'; } catch(e) {} }
+      else if (k === 'batdone') { try { localStorage.batDone = '1'; } catch(e) {} if (SETUP.batDone) SETUP.batDone().catch(() => {}); }
       else if (k === 'autodone') { try { localStorage.autoStartDone = '1'; } catch(e) {} }
     } catch(e) {} setTimeout(checkPhone, 1500); }); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(checkPhone, 600); });
 
 /* if the app is killed while on duty, this alarm (already set by Android) still rings after APP_CLOSED_MIN-3 min */
 const REMIND_ID = 7701;
-function armReminder(){ if (!LNOTE || !S.myAtt || S.myAtt.status !== 'in') return; const now = Date.now(); if (now - (S.armAt || 0) < 60000) return; S.armAt = now;
+function armReminder(){ if (!LNOTE || S.nt === 'on' || !S.myAtt || S.myAtt.status !== 'in') return; const now = Date.now(); if (now - (S.armAt || 0) < 60000) return; S.armAt = now;
   try { LNOTE.schedule({ notifications:[{ id:REMIND_ID, title:'⚠️ SGA Driver app மூடிடுச்சு', body:'Duty நேரத்துல app-ஐ மூடக்கூடாது. இங்க தொட்டு திறங்க.', schedule:{ at:new Date(now + (APP_CLOSED_MIN - 3) * 60000), allowWhileIdle:true } }] }).catch(() => {}); } catch(e) {} }
 function disarmReminder(){ S.armAt = 0; if (LNOTE) try { LNOTE.cancel({ notifications:[{ id:REMIND_ID }] }).catch(() => {}); } catch(e) {} }
 
@@ -1338,6 +1339,12 @@ function sendLoc(pos, force, reset){ const now = Date.now();
   (BG ? restLoc(lastLoc).catch(() => updateDoc(doc(db,'users',S.me.id), { lastLoc })) : updateDoc(doc(db,'users',S.me.id), { lastLoc }))
     .then(() => { S.lastPos = { at:new Date() }; armReminder(); const l = $('#locLine'); if (l) l.textContent = '📍 Location அனுப்பியாச்சு'; }).catch(() => {}); }
 function startWatch(){
+  // new APK: native service sends location by itself (works when phone is locked / app page sleeps)
+  if (SETUP && !S.noNative && auth.currentUser) { if (S.nt) return; S.nt = 'pending'; const u = auth.currentUser;
+    SETUP.startTrack({ uid:u.uid, rt:u.refreshToken, key:firebaseConfig.apiKey, pid:firebaseConfig.projectId, reset:!!S.resetAnchor })
+      .then(() => { S.nt = 'on'; S.resetAnchor = false; disarmReminder(); const l = $('#locLine'); if (l) l.textContent = '📍 Live tracking ON – phone lock ஆனாலும் location போகும்'; })
+      .catch(() => { S.nt = null; S.noNative = true; startWatch(); });
+    return; }
   if (BG) { if (S.bgId) return; S.bgId = 'pending';
     BG.addWatcher({ backgroundTitle:'SGA Driver – tracking ON', backgroundMessage:'Duty நேரத்துல location SGA-க்கு போகுது. Check out பண்ணா நின்னுடும்.', requestPermissions:true, stale:false, distanceFilter:0 },
       (loc, err) => { if (err) { if (err.code === 'NOT_AUTHORIZED' && confirm('Location permission வேணும். Settings open பண்ணட்டுமா?')) BG.openSettings(); return; }
@@ -1347,7 +1354,8 @@ function startWatch(){
   if (S.watchId != null || !navigator.geolocation) return;
   S.watchId = navigator.geolocation.watchPosition(p => sendLoc({lat:+p.coords.latitude.toFixed(6), lng:+p.coords.longitude.toFixed(6), acc:Math.round(p.coords.accuracy)}, false),
     () => {}, {enableHighAccuracy:true, maximumAge:60000, timeout:30000}); }
-function stopWatch(){ disarmReminder(); if (BG && S.bgId) { const id = S.bgId; S.bgId = null; if (id !== 'pending') BG.removeWatcher({ id }).catch(() => {}); }
+function stopWatch(native){ disarmReminder();
+  if (native && SETUP && !S.noNative) { S.nt = null; SETUP.stopTrack().catch(() => {}); } if (BG && S.bgId) { const id = S.bgId; S.bgId = null; if (id !== 'pending') BG.removeWatcher({ id }).catch(() => {}); }
   if (S.watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(S.watchId); S.watchId = null; }
 </script>
 </body>
