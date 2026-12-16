@@ -211,7 +211,10 @@ const dur = m => m < 60 ? m + ' min' : Math.floor(m/60) + ' hr ' + (m%60) + ' mi
 const ago = ts => { const d = toDate(ts); if (!d) return 'just now'; const m = mins(Date.now()-d.getTime()); if (m < 1) return 'just now'; if (m < 1440) return dur(m) + ' ago'; return fmtDT(ts); };
 const rupee = n => '₹' + Math.round(n||0).toLocaleString('en-IN');
 const stars = n => n ? '★'.repeat(n) + '☆'.repeat(5-n) : '';
-const mapLink = l => l && l.lat ? `https://www.google.com/maps?q=${l.lat},${l.lng}` : '';
+// GPS jumps 20-150 m even when the phone is still. While the driver is still (same place 3+ min), show the steady "still" point.
+function showPos(l){ if (!l || !l.lat) return l; const sn = toDate(l.since);
+  if (l.sLat != null && l.sLng != null && sn && Date.now() - sn.getTime() >= 3 * 60000) return { lat:l.sLat, lng:l.sLng }; return l; }
+const mapLink = l => { const p = showPos(l); return p && p.lat ? `https://www.google.com/maps?q=${p.lat},${p.lng}` : ''; };
 const navLink = (place, ll) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ll && ll.lat != null ? ll.lat + ',' + ll.lng : (place||''))}`;
 const waLink = (phone, text) => `https://wa.me/${phone ? '91' + cleanPhone(phone) : ''}?text=${encodeURIComponent(text)}`;
 const distM = (a, b) => { const R = 6371000, r = x => x*Math.PI/180, dLa = r(b.lat-a.lat), dLo = r(b.lng-a.lng);
@@ -715,8 +718,9 @@ function renderLive(){
     const age = toDate(l.at) ? mins(Date.now() - toDate(l.at).getTime()) : 999, old = age > LOC_EVERY_MIN * 3 + 2;
     const icon = L.divIcon({className:'pin', html:`<span style="background:${old ? '#9aa0a6' : idle ? '#e8710a' : COLORS[st.k]};${old ? 'border:2px dashed #fff;opacity:.85' : ''}">${esc(d.name)}${old ? ' · ' + (age >= 60 ? Math.floor(age/60) + 'h' : age + 'm') + ' old' : idle ? ' ⚠' : ''}</span>`, iconSize:null});
     const pop = `<b>${esc(d.name)}</b><br>${esc(st.t)}<br>${st.job ? esc(st.job.vehicleNo)+'<br>' : ''}Updated ${ago(l.at)}`;
-    if (S.markers[d.id]) S.markers[d.id].setLatLng([l.lat, l.lng]).setIcon(icon).setPopupContent(pop);
-    else S.markers[d.id] = L.marker([l.lat, l.lng], {icon}).addTo(S.map).bindPopup(pop); });
+    const sp = showPos(l);
+    if (S.markers[d.id]) S.markers[d.id].setLatLng([sp.lat, sp.lng]).setIcon(icon).setPopupContent(pop);
+    else S.markers[d.id] = L.marker([sp.lat, sp.lng], {icon}).addTo(S.map).bindPopup(pop); });
   Object.keys(S.markers).forEach(id => { if (!seen[id]) { S.map.removeLayer(S.markers[id]); delete S.markers[id]; } });
   const pts = Object.values(S.markers).map(m => m.getLatLng());
   if (!S.fitted && pts.length) { S.fitted = true; pts.length === 1 ? S.map.setView(pts[0], 14) : S.map.fitBounds(L.latLngBounds(pts).pad(0.2)); }
