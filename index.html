@@ -1058,6 +1058,9 @@ function startDriver(){
         <label class="photo-btn">📷 Photo எடுங்க (3 வரை)<input type="file" accept="image/*" capture="environment" id="isPh"></label>
         <div class="photos" id="isPrev"></div><div id="isMsg"></div><button class="btn big red" id="isBtn">🚨 அனுப்பு (Send)</button></details>
       <h3 class="sec">இன்னைக்கு முடிஞ்ச வேலைகள்</h3><div id="dDone"></div>
+      <details class="card" id="mRepBox"><summary><b>📅 மாத report (Month-wise)</b></summary>
+        <label for="mRepM">மாதம்</label><select id="mRepM">${[0,1,2,3].map(k => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k); const v = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); return `<option value="${v}">${d.toLocaleString('en-IN',{month:'long',year:'numeric'})}</option>`; }).join('')}</select>
+        <div id="mRep" style="margin-top:10px"></div></details>
       <details class="card"><summary>Google Maps location ON-ஆ வைங்க</summary><ol class="howto">
         <li>Google Maps → உங்க photo → <b>Location sharing</b> → SGA Gmail-க்கு share <b>ON</b>-ஆ இருக்கணும் (<b>Until you turn this off</b>).</li>
         <li><b>Battery saver OFF</b> பண்ணுங்க. Mobile data, Location எப்போதும் ON.</li></ol></details></section>
@@ -1085,6 +1088,7 @@ function startDriver(){
   $('#xBill').onchange = e => { const f = e.target.files[0]; if (!f) return; if (S.bill) URL.revokeObjectURL(S.bill.url); S.bill = { file:f, url:URL.createObjectURL(f) };
     $('#xBillPrev').innerHTML = `<img class="preview" src="${S.bill.url}" alt="Bill photo">`; $('#xBillLbl').firstChild.textContent = '📷 Bill photo ரெடி ✓ (மாத்த தொடுங்க)'; };
   $('#xBtn').onclick = saveExpense;
+  $('#mRepBox').ontoggle = () => { if ($('#mRepBox').open) loadMonthRep(); }; $('#mRepM').onchange = loadMonthRep;
   $('#isPh').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const age = mins(Date.now() - (f.lastModified || Date.now()));
     if (age > PHOTO_MAX_AGE_MIN) { $('#isMsg').innerHTML = '<div class="err">பழைய photo. இப்போ camera-ல எடுங்க.</div>'; return; }
     if (S.isPhotos.length >= 3) S.isPhotos.shift(); S.isPhotos.push({ file:f, url:URL.createObjectURL(f), takenAt:new Date(f.lastModified || Date.now()) });
@@ -1168,8 +1172,43 @@ function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty =
   el.querySelectorAll('canvas.sig').forEach(initSig);
   if (!onDuty && S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) startWatch();
   if (S.myActive.some(j => j.status === 'started' || j.status === 'picked')) getDetector().catch(() => {});
-  const dn = $('#dDone'); if (dn) dn.innerHTML = S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.from)} → ${esc(j.to)}</div>
-      ${j.custPhone && j.rateKey ? `<div class="acts"><a class="btn sm wa" href="${waLink(j.custPhone, rateMsg(j))}" target="_blank" rel="noopener">⭐ Customer-க்கு rating link அனுப்பு</a></div>` : ''}</div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>'; }
+  const dn = $('#dDone'); if (dn) dn.innerHTML = (S.myToday.length ? doneSummary() : '') + (S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.type || '')} · ${esc(j.from)} → ${esc(j.to)}</div>
+      <div style="margin-top:6px;font-size:14px;line-height:1.7">${proofLine(j)}</div>
+      <div class="acts"><button class="btn sm ghost" data-myph="${j.id}">📷 Photos / கையெழுத்து பார்க்க</button></div><div class="photos" id="myph-${j.id}"></div>
+      ${j.custPhone && j.rateKey ? `<div class="acts"><a class="btn sm wa" href="${waLink(j.custPhone, rateMsg(j))}" target="_blank" rel="noopener">⭐ Customer-க்கு rating link அனுப்பு</a></div>` : ''}</div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>');
+  if (dn) dn.querySelectorAll('[data-myph]').forEach(b => b.onclick = () => showMyPhotos(b.dataset.myph, b)); }
+// what proof this job has: photos at pickup / drop and customer signature
+function proofOf(j){ const np = need(j, 'pickup'), nd = need(j, 'drop'), cnt = a => (a && a.of) || 4;
+  return { pPh: np.photos ? (j.manualPick && !j.aiPick ? 0 : cnt(j.aiPick)) : null, dPh: nd.photos ? (j.manualDrop && !j.aiDrop ? 0 : cnt(j.aiDrop)) : null,
+    pSg: np.sign ? !!j.pickSign : null, dSg: nd.sign ? !!(j.signature && !j.manualDrop) : null, man: !!(j.manualPick || j.manualDrop) }; }
+function proofLine(j){ const p = proofOf(j), t = (v, ok) => v === null ? '' : ok ? '✅' : '❌';
+  return [p.pPh !== null ? `${t(p.pPh, p.pPh > 0)} Pickup photo ${p.pPh}` : '', p.pSg !== null ? `${t(p.pSg, p.pSg)} Pickup customer கையெழுத்து` : '',
+    p.dPh !== null ? `${t(p.dPh, p.dPh > 0)} Drop photo ${p.dPh}` : '', p.dSg !== null ? `${t(p.dSg, p.dSg)} Drop customer கையெழுத்து` : '',
+    j.receivedBy ? `👤 வாங்கியவர்: <b>${esc(j.receivedBy)}</b>` : '', p.man ? '<span style="color:#b06000">✋ Admin manual-ஆ முடிச்சது</span>' : ''].filter(Boolean).join('<br>'); }
+function doneSummary(){ let pickN = 0, dropN = 0, sig = 0, ph = 0;
+  S.myToday.forEach(j => { const p = proofOf(j); if (j.pickedAt) pickN++; dropN++; ph += (p.pPh || 0) + (p.dPh || 0); sig += (p.pSg ? 1 : 0) + (p.dSg ? 1 : 0); });
+  return `<div class="chips" style="margin-bottom:8px"><div class="chip"><b>${S.myToday.length}</b>வேலை முடிஞ்சது</div><div class="chip"><b>${pickN}</b>Pickup</div><div class="chip"><b>${dropN}</b>Drop</div><div class="chip"><b>${ph}</b>Photos</div><div class="chip"><b>${sig}</b>Customer கையெழுத்து</div></div>`; }
+async function loadMonthRep(){ const el = $('#mRep'); if (!el) return; const mon = $('#mRepM').value; el.innerHTML = '<span class="muted">Loading…</span>';
+  try { if (!S.myAllJobs || Date.now() - S.myAllAt > 120000) { const snap = await getDocs(query(collection(db,'jobs'), where('driverId','==',S.me.id)));
+      S.myAllJobs = snap.docs.map(d => ({id:d.id, ...d.data()})); S.myAllAt = Date.now(); }
+    const js = S.myAllJobs.filter(j => j.status === 'delivered' && String(j.day || '').startsWith(mon)).sort((a,b) => (toDate(b.deliveredAt)||0) - (toDate(a.deliveredAt)||0));
+    if (!js.length) { el.innerHTML = '<p class="muted">இந்த மாதம் முடிஞ்ச வேலை இல்ல.</p>'; return; }
+    let ph = 0, sig = 0, miss = 0, pick = 0; js.forEach(j => { const p = proofOf(j); if (j.pickedAt) pick++; ph += (p.pPh || 0) + (p.dPh || 0); sig += (p.pSg ? 1 : 0) + (p.dSg ? 1 : 0);
+      if (p.pPh === 0 || p.dPh === 0 || p.pSg === false || p.dSg === false) miss++; });
+    const days = new Set(js.map(j => j.day)).size;
+    el.innerHTML = `<div class="chips"><div class="chip"><b>${js.length}</b>வேலை</div><div class="chip"><b>${days}</b>நாள்</div><div class="chip"><b>${pick}</b>Pickup</div><div class="chip"><b>${js.length}</b>Drop</div><div class="chip"><b>${ph}</b>Photos</div><div class="chip"><b>${sig}</b>கையெழுத்து</div><div class="chip ${miss ? 'alert' : ''}"><b>${miss}</b>குறை உள்ளது</div></div>` +
+      js.map(j => `<div class="card" style="margin-top:8px"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="muted">${esc(j.day)} · ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.type || '')} · ${esc(j.from)} → ${esc(j.to)}</div>
+        <div style="margin-top:6px;font-size:14px;line-height:1.7">${proofLine(j)}</div>
+        <div class="acts"><button class="btn sm ghost" data-mph="${j.id}">📷 Photos / கையெழுத்து</button></div><div class="photos" id="mph-${j.id}"></div></div>`).join('');
+    el.querySelectorAll('[data-mph]').forEach(b => b.onclick = () => showMyPhotos(b.dataset.mph, b, 'mph-'));
+  } catch(err) { el.innerHTML = `<span class="err">${esc(friendly(err))}</span>`; } }
+async function showMyPhotos(id, btn, pre){ const box = document.getElementById((pre || 'myph-') + id); if (!box) return; if (box.innerHTML) { box.innerHTML = ''; return; }
+  busy(btn, true, 'Loading…');
+  try { const snap = await getDocs(query(collection(db,'photos'), where('jobId','==',id), where('driverId','==',S.me.id)));
+    const ps = snap.docs.map(d => d.data()).sort((a,b) => (toDate(a.at)||0) - (toDate(b.at)||0));
+    box.innerHTML = ps.map(p => `<figure><img src="${esc(p.data)}" alt="${esc(stepLabel(p.step))}" onclick="this.classList.toggle('full')"><figcaption>${esc(stepLabel(p.step))} · ${fmtTime(p.at)}</figcaption></figure>`).join('') || '<span class="muted">Photo இல்ல.</span>';
+  } catch(err) { box.innerHTML = `<span class="err">${esc(friendly(err))}</span>`; }
+  busy(btn, false); }
 function initSig(cv){ const id = cv.dataset.id, dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w*dpr; cv.height = h*dpr; const c = cv.getContext('2d'); c.scale(dpr, dpr); c.fillStyle = '#fff'; c.fillRect(0,0,w,h);
   c.lineWidth = 2.5; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = '#111';
