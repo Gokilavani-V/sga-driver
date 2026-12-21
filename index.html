@@ -89,6 +89,31 @@ textarea{min-height:60px}
 .photo-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:50px;border:2px dashed #8fb3ea;border-radius:14px;color:var(--blue);font-weight:700;margin-top:10px;cursor:pointer;background:#f4f8ff}
 .photo-btn input{display:none}
 .preview{width:100%;max-height:200px;object-fit:cover;border-radius:12px;margin-top:8px}
+body.easy{font-size:18px}
+body.easy .tabs button{font-size:18px;padding:14px}
+.ez{border-radius:22px;padding:22px;margin:12px 0;background:#fff;box-shadow:0 2px 10px rgba(15,45,82,.08)}
+.ez .big-ico{font-size:64px;line-height:1;text-align:center;margin:6px 0}
+.ez .ez-t{font-size:24px;font-weight:800;text-align:center;margin:6px 0;line-height:1.35}
+.ez .ez-s{font-size:18px;text-align:center;color:#4a5568;margin:4px 0 10px;line-height:1.45}
+.ez .vno{font-size:30px;font-weight:800;letter-spacing:1px;text-align:center;margin:4px 0}
+.ez .place{font-size:20px;line-height:1.5;margin:8px 0}
+.ez .place b{display:inline-block;min-width:92px}
+.ezbtn{display:block;width:100%;border:0;border-radius:20px;padding:26px 12px;font-size:26px;font-weight:800;color:#fff;margin-top:14px;font-family:inherit;box-shadow:0 6px 16px rgba(0,0,0,.18);cursor:pointer}
+.ezbtn.green{background:#0b8a46}.ezbtn.blue{background:#1a5fb4}.ezbtn.purple{background:#6d32c9}.ezbtn.red{background:#c62828}.ezbtn.grey{background:#5f6b7a}
+.ezbtn:disabled{opacity:.6}
+.ez2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ez2 a,.ez2 button{display:block;text-align:center;border-radius:16px;padding:16px 6px;font-size:20px;font-weight:700;text-decoration:none;border:2px solid #cfd8e3;background:#f6f8fb;color:#0f2d52;font-family:inherit}
+.ezsay{display:inline-block;border:0;background:#fff4cc;color:#6b4e00;border-radius:999px;padding:8px 16px;font-size:17px;font-weight:700;margin:4px auto;font-family:inherit}
+.ezc{text-align:center}
+.ezdots{display:flex;justify-content:space-between;gap:4px;margin:10px 0 4px}
+.ezdots span{flex:1;text-align:center;font-size:13px;color:#8a94a6;border-top:6px solid #dde3ea;padding-top:4px}
+.ezdots span.on{color:#0b8a46;border-color:#0b8a46;font-weight:700}
+body.easy .ez-hide{display:none}
+body.easy .sides .side{min-height:130px}
+body.easy .sides .side b{font-size:18px}
+body.easy .sides .side span{font-size:44px}
+.ezkey{display:flex;align-items:center;gap:14px;font-size:24px;font-weight:800;background:#f6f8fb;border:2px solid #cfd8e3;border-radius:18px;padding:18px;margin-top:12px}
+.ezkey input{width:34px;height:34px}
 canvas.sig{width:100%;height:160px;border:2px solid #cfd8e3;border-radius:14px;background:#fff;touch-action:none;display:block;margin-top:6px}
 .sigimg{width:100%;max-height:160px;object-fit:contain;border:2px solid var(--green);border-radius:14px;background:#fff;margin-top:6px}
 .chk{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:6px}
@@ -323,6 +348,28 @@ function showInstall(){ document.querySelectorAll('.inst').forEach(b => b.style.
 document.addEventListener('click', async e => { if (!e.target.closest('.inst') || !installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch(x) {} installEvt = null; showInstall(); });
 
 /* ---------- free on-phone AI (TensorFlow.js car check + Tesseract plate reading) ---------- */
+// Easy mode (admin turns it on per driver): big buttons, one job at a time, Tamil voice, no AI download
+const isEasy = () => !!(S.me && S.me.role === 'driver' && S.me.easy);
+const slowNet = () => { const c = navigator.connection; return !!(c && (c.saveData || /(^|-)2g|3g/.test(c.effectiveType || ''))); };
+const aiOff = () => isEasy() || slowNet();
+const VOICE_STEPS = [
+  ['checkin', 'Check in', 'ஆபீஸ் வந்ததும் இந்த பச்சை பட்டனை அழுத்துங்க.'],
+  ['wait', 'Waiting for job', 'இப்போ வேலை இல்ல. வேலை வந்ததும் இங்க தெரியும்.'],
+  ['start', 'Start trip', 'புது வேலை வந்திருக்கு. கிளம்பும்போது நீல பட்டனை அழுத்துங்க.'],
+  ['pickup', 'Pickup', 'வண்டியோட நாலு பக்கமும் போட்டோ எடுங்க. அப்புறம் வண்டி எடுத்தாச்சு பட்டனை அழுத்துங்க.'],
+  ['drop', 'Drop', 'வண்டியை கொடுத்ததும் பச்சை பட்டனை அழுத்துங்க.'],
+  ['checkout', 'Check out', 'வேலை முடிஞ்சதும் சிவப்பு பட்டனை அழுத்துங்க.']];
+const VOICE = { clips:null, loading:null, audio:null };
+function loadVoice(){ if (VOICE.clips) return Promise.resolve(VOICE.clips); if (VOICE.loading) return VOICE.loading;
+  VOICE.loading = getDocs(collection(db,'voice')).then(s => { VOICE.clips = {}; s.docs.forEach(d => { if (d.data().data) VOICE.clips[d.id] = d.data().data; }); return VOICE.clips; })
+    .catch(() => (VOICE.clips = {})); return VOICE.loading; }
+async function say(key){ const clips = await loadVoice(); try { if (VOICE.audio) VOICE.audio.pause(); } catch(e) {}
+  if (clips[key]) { VOICE.audio = new Audio(clips[key]); return VOICE.audio.play().catch(() => {}); }
+}
+function autoSay(key){ if (!isEasy() || !VOICE.clips || !VOICE.clips[key.split(':')[0]] || S.saidKey === key) return; S.saidKey = key; say(key.split(':')[0]); }
+const sayBtn = key => VOICE.clips && VOICE.clips[key] ? `<div class="ezc"><button class="ezsay" type="button" data-say="${key}">🔊 கேளுங்க</button></div>` : '';
+document.addEventListener('click', e => { const b = e.target.closest('[data-say]'); if (b) say(b.dataset.say); });
+
 const AI = { model:null, loading:null, ocr:null, ocrLoading:null, fails:{} };
 const VEHICLE_CLASSES = ['car','truck','bus','motorcycle'];
 function loadScript(src){ return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.async = true; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
@@ -539,6 +586,9 @@ function startAdmin(){
      <details class="card"><summary>Free space: delete old photos</summary>
       <p class="muted">The free Firebase plan has 1 GB. Each job keeps about 10 small photos. Delete photos older than ${PHOTO_KEEP_DAYS} days once every 2–3 months. Job details and reports are kept.</p>
       <div id="clMsg"></div><button class="btn red" id="clBtn">Delete photos older than ${PHOTO_KEEP_DAYS} days</button></details>
+     <details class="card"><summary><b>🎤 Easy mode – Tamil voice (record in your voice)</b></summary>
+       <p class="muted">For drivers with Easy mode ON, the app plays these when each screen comes. Press Record, read the line, press Stop, then Save. 10 seconds max.</p>
+       <div id="vcList"></div></details>
      <div id="userList"></div>
    </section>
    <section class="tab" id="t-report">
@@ -602,6 +652,7 @@ function startAdmin(){
   $('#rLoad').onclick = loadReport; $('#rCsv').onclick = downloadReportCsv;
   $('#eLoad').onclick = loadExpMonth; $('#eCsv').onclick = downloadExpCsv;
   $('#clBtn').onclick = cleanupPhotos;
+  renderVoiceAdmin();
   $('#plHere').onclick = async () => { const b = $('#plHere'); busy(b, true, 'Getting location…'); const p = await getPos(); busy(b, false);
     if (!p) { $('#plMsg').innerHTML = '<div class="err">Location not available. Allow location and try again.</div>'; return; }
     $('#plLL').value = llTxt(p); $('#plMsg').innerHTML = `<div class="ok">Got location (accuracy ${p.acc} m).</div>`; };
@@ -907,17 +958,34 @@ function renderUsers(){ const el = $('#userList'); if (!el) return;
      ${u.role==='driver' ? `<label for="hm-${u.id}">🏠 Home GPS (lat, lng)</label><input id="hm-${u.id}" value="${esc(llTxt(u.home))}" placeholder="11.0186, 77.0700">
        ${u.home ? `<div class="muted">${u.homeBy === 'driver' ? `<span class="red-txt">Set by driver on ${fmtDT(u.homeAt)} – please verify</span>` : 'Set by admin'} · <a href="${mapLink(u.home)}" target="_blank" rel="noopener">see on map</a></div>` : '<div class="muted">Not set. It will be saved the first time he taps "Leaving home".</div>'}
        <label for="gl-${u.id}">Google Maps live link (optional)</label><input id="gl-${u.id}" value="${esc(u.gmapsLink||'')}" placeholder="https://maps.app.goo.gl/...">` : ''}
-     <div class="acts">${u.role==='driver' ? `<button class="btn sm" data-act="home" data-id="${u.id}">Save home</button><button class="btn sm" data-act="link" data-id="${u.id}">Save link</button>` : ''}
+     <div class="acts">${u.role==='driver' ? `<button class="btn sm ${u.easy ? 'green' : 'ghost'}" data-act="easy" data-id="${u.id}">${u.easy ? '👴 Easy mode: ON' : 'Easy mode: OFF'}</button><button class="btn sm" data-act="home" data-id="${u.id}">Save home</button><button class="btn sm" data-act="link" data-id="${u.id}">Save link</button>` : ''}
        ${u.id !== S.me.id ? `<button class="btn sm ${u.active===false?'green':'ghost'}" data-act="toggle" data-id="${u.id}">${u.active===false?'Enable login':'Disable login'}</button>` : ''}</div></div>`).join(''); }
 async function userAction(e){ const b = e.target.closest('[data-act]'); if (!b) return; const u = userById(b.dataset.id); if (!u) return;
   try {
     if (b.dataset.act === 'toggle') { if (!confirm(`${u.active===false?'Enable':'Disable'} login for ${u.name}?`)) return;
       await updateDoc(doc(db,'users',u.id), {active: u.active === false}); }
+    if (b.dataset.act === 'easy') { busy(b, true); await updateDoc(doc(db,'users',u.id), { easy: !u.easy }); busy(b, false); }
     if (b.dataset.act === 'home') { const v = $('#hm-'+u.id).value.trim(), ll = parseLL(v);
       if (v && !ll) { alert('Enter GPS like 11.0186, 77.0700'); return; }
       busy(b, true); await updateDoc(doc(db,'users',u.id), { home: ll || null, homeBy:'admin', homeAt:serverTimestamp() }); busy(b, false); b.textContent = 'Saved ✓'; }
     if (b.dataset.act === 'link') { busy(b, true); await updateDoc(doc(db,'users',u.id), {gmapsLink: $('#gl-'+u.id).value.trim()}); busy(b, false); b.textContent = 'Saved ✓'; }
   } catch(err) { alert(friendly(err)); busy(b, false); } }
+async function renderVoiceAdmin(){ const el = $('#vcList'); if (!el) return; VOICE.clips = null; VOICE.loading = null; const clips = await loadVoice();
+  el.innerHTML = VOICE_STEPS.map(([k, t, line]) => `<div class="box"><div class="row"><b>${esc(t)}</b><span class="muted">${clips[k] ? '✅ saved' : 'not recorded'}</span></div>
+    <div style="font-size:16px;margin:6px 0">“${esc(line)}”</div><div class="acts"><button class="btn sm red" data-vrec="${k}">● Record</button><button class="btn sm ghost" data-vplay="${k}">▶ Play</button><button class="btn sm green" data-vsave="${k}" disabled>Save</button></div><div class="muted" id="vm-${k}"></div></div>`).join('');
+  const rec = {};
+  el.querySelectorAll('[data-vrec]').forEach(b => b.onclick = async () => { const k = b.dataset.vrec, m = $('#vm-' + k);
+    if (rec.mr && rec.mr.state === 'recording') { rec.mr.stop(); return; }
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio:true }); const mr = new MediaRecorder(st, { audioBitsPerSecond:24000 }), parts = [];
+      rec.mr = mr; mr.ondataavailable = e => parts.push(e.data);
+      mr.onstop = () => { st.getTracks().forEach(t => t.stop()); clearTimeout(rec.t); b.textContent = '● Record';
+        const r = new FileReader(); r.onload = () => { rec[k] = r.result; VOICE.clips[k] = r.result; m.textContent = 'Recorded – press Play to check, then Save'; el.querySelector(`[data-vsave="${k}"]`).disabled = false; };
+        r.readAsDataURL(new Blob(parts, { type: mr.mimeType || 'audio/webm' })); };
+      mr.start(); b.textContent = '■ Stop'; m.textContent = 'Recording… read the line'; rec.t = setTimeout(() => mr.state === 'recording' && mr.stop(), 10000);
+    } catch(err) { m.textContent = 'Microphone not allowed: ' + err.message; } });
+  el.querySelectorAll('[data-vplay]').forEach(b => b.onclick = () => say(b.dataset.vplay));
+  el.querySelectorAll('[data-vsave]').forEach(b => b.onclick = async () => { const k = b.dataset.vsave; if (!rec[k]) return; busy(b, true);
+    try { await setDoc(doc(db,'voice',k), { data:rec[k], at:serverTimestamp(), by:S.me.name }); $('#vm-' + k).textContent = 'Saved ✓'; } catch(err) { alert(friendly(err)); } busy(b, false); }); }
 async function cleanupPhotos(){ const btn = $('#clBtn'), msg = $('#clMsg');
   if (!confirm(`Delete all photos older than ${PHOTO_KEEP_DAYS} days? This cannot be undone.`)) return;
   busy(btn, true, 'Deleting…');
@@ -1057,11 +1125,11 @@ function startDriver(){
         <label for="isNote">விவரம்</label><textarea id="isNote" placeholder="என்ன ஆச்சு, எங்க"></textarea>
         <label class="photo-btn">📷 Photo எடுங்க (3 வரை)<input type="file" accept="image/*" capture="environment" id="isPh"></label>
         <div class="photos" id="isPrev"></div><div id="isMsg"></div><button class="btn big red" id="isBtn">🚨 அனுப்பு (Send)</button></details>
-      <h3 class="sec">இன்னைக்கு முடிஞ்ச வேலைகள்</h3><div id="dDone"></div>
-      <details class="card" id="mRepBox"><summary><b>📅 மாத report (Month-wise)</b></summary>
+      <div class="ez-hide"><h3 class="sec">இன்னைக்கு முடிஞ்ச வேலைகள்</h3><div id="dDone"></div></div>
+      <details class="card ez-hide" id="mRepBox"><summary><b>📅 மாத report (Month-wise)</b></summary>
         <label for="mRepM">மாதம்</label><select id="mRepM">${[0,1,2,3].map(k => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k); const v = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); return `<option value="${v}">${d.toLocaleString('en-IN',{month:'long',year:'numeric'})}</option>`; }).join('')}</select>
         <div id="mRep" style="margin-top:10px"></div></details>
-      <details class="card"><summary>Google Maps location ON-ஆ வைங்க</summary><ol class="howto">
+      <details class="card ez-hide"><summary>Google Maps location ON-ஆ வைங்க</summary><ol class="howto">
         <li>Google Maps → உங்க photo → <b>Location sharing</b> → SGA Gmail-க்கு share <b>ON</b>-ஆ இருக்கணும் (<b>Until you turn this off</b>).</li>
         <li><b>Battery saver OFF</b> பண்ணுங்க. Mobile data, Location எப்போதும் ON.</li></ol></details></section>
     <section class="tab" id="d-exp">
@@ -1105,6 +1173,8 @@ function startDriver(){
     S.myExp = s.docs.map(d => ({id:d.id, ...d.data()})).sort((a,b) => (b.date||'').localeCompare(a.date||'')); renderMyExp(); }, e => console.error(e)));
 }
 function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
+  document.body.classList.toggle('easy', isEasy());
+  if (isEasy()) return renderTodayEasy(a, el);
   if (!a) { if (!S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) stopWatch(S.myAtt !== undefined);
     const dj = S.myActive.find(j => j.allowDirect && j.status === 'assigned');
     el.innerHTML = `<div class="card hero"><div class="big-status">வணக்கம், ${esc(S.me.name)} 👋</div><p class="muted">Office / branch-க்கு வந்ததும் <b>Check in</b> அழுத்துங்க. வீடு, bus stop-ல இருந்து Check in ஆகாது. Location கேட்டா <b>Allow</b> குடுங்க.</p>
@@ -1123,6 +1193,19 @@ function renderToday(){ const a = S.myAtt, el = $('#dToday'); if (!el) return;
     $('#outBtn').onclick = checkOut; checkPhone(); return; }
   stopWatch(true);
   el.innerHTML = `<div class="card hero done"><div class="big-status">இன்னைக்கு வேலை முடிஞ்சது ✓</div><p class="muted">In ${fmtTime(a.inAt)} – Out ${fmtTime(a.outAt)}</p></div>`; }
+function renderTodayEasy(a, el){
+  if (!VOICE.clips && !VOICE.loading) loadVoice().then(() => { renderToday(); renderMyJobs(); });
+  if (!a) { if (!S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) stopWatch(S.myAtt !== undefined);
+    if (S.myActive.some(j => j.allowDirect)) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="ez"><div class="big-ico">🏢</div><div class="ez-t">வணக்கம் ${esc(S.me.name)}</div><div class="ez-s">ஆபீஸ் வந்ததும் பச்சை பட்டனை அழுத்துங்க</div>${sayBtn('checkin')}
+      <div id="inMsg"></div><button class="ezbtn green" id="inBtn">✅ வந்துட்டேன்</button></div>`;
+    $('#inBtn').onclick = checkIn; autoSay('checkin'); return; }
+  if (a.status === 'in') { startWatch();
+    el.innerHTML = `<div class="ez" style="background:#e3f3ea"><div class="ez-t" style="color:#0b6b37">✅ டியூட்டியில் இருக்கீங்க</div><div class="ez-s">${fmtTime(a.inAt)} · ${esc(a.inPlace || '')}</div>
+      <div id="phoneSetup"></div><div class="loc-line muted ezc" id="locLine">${S.nt === 'on' ? '📍 Location போகுது' : ''}</div></div>`;
+    checkPhone(); return; }
+  stopWatch(true);
+  el.innerHTML = `<div class="ez"><div class="big-ico">🏠</div><div class="ez-t">இன்னைக்கு வேலை முடிஞ்சது ✓</div><div class="ez-s">${fmtTime(a.inAt)} – ${fmtTime(a.outAt)}</div></div>`; }
 async function checkIn(){ const btn = $('#inBtn'), msg = $('#inMsg'); busy(btn, true, 'GPS எடுக்குது… (10 sec wait பண்ணுங்க)'); const pos = await getPos(40, 15000);
   if (!pos) { msg.innerHTML = '<div class="err">Location OFF-ஆ இருக்கு அல்லது block ஆகியிருக்கு. Phone Location ON பண்ணி, இந்த site-க்கு Allow குடுங்க. அப்புறம் மறுபடி Check in.</div>'; busy(btn, false); return; }
   if (pos.acc > 1000) { msg.innerHTML = `<div class="err">GPS சரியா கிடைக்கல (${pos.acc} m). வெளியே திறந்த இடத்துக்கு வந்து மறுபடி முயற்சி பண்ணுங்க.</div>`; busy(btn, false); return; }
@@ -1157,6 +1240,7 @@ function sideSlots(j){ const fs = S.files[j.id] || {};
     const st = !f ? '' : f.ai === 'checking' ? '⏳ AI…' : f.ai === 'no' ? '⚠️ வண்டி?' : f.plate && f.plate.pending ? '🤖✓ plate…' : f.plate && f.plate.ran ? (f.plate.match === 'no' ? '🤖✓ plate?' : '🤖✓ plate✓') : f.ai === 'yes' ? '🤖✓' : '';
     return `<label class="side ${f ? 'ok' : ''}">${f ? `<img src="${f.url}" alt="${t} photo">` : '<span>📷</span>'}<b>${TA_SIDE[k]}${st ? ' ' + st : ''}</b><input type="file" accept="image/*" capture="environment" data-id="${j.id}" data-side="${k}"></label>`; }).join('')}</div>`; }
 function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty = S.myAtt && S.myAtt.status === 'in';
+  if (isEasy()) return renderMyJobsEasy(el, onDuty);
   el.innerHTML = S.myActive.length ? S.myActive.map(j => { let act = '';
     const wa = j.custPhone && CUSTOMER_TYPES.includes(j.type) ? `<a class="btn sm wa" href="${waLink(j.custPhone, custMsg(j, S.me.name, S.me.phone))}" target="_blank" rel="noopener">WhatsApp customer-க்கு</a>` : '';
     if (!onDuty && !j.allowDirect) act = '<div class="warn" style="margin-top:10px">முதல்ல மேல <b>Check in</b> பண்ணுங்க.</div>';
@@ -1171,12 +1255,40 @@ function renderMyJobs(){ const el = $('#dJobs'); if (!el) return; const onDuty =
     : '<div class="card muted">இப்போ வேலை இல்ல. புது வேலை வந்தா இங்க தானா தெரியும்.</div>';
   el.querySelectorAll('canvas.sig').forEach(initSig);
   if (!onDuty && S.myActive.some(j => j.allowDirect && j.status !== 'assigned')) startWatch();
-  if (S.myActive.some(j => j.status === 'started' || j.status === 'picked')) getDetector().catch(() => {});
+  if (!aiOff() && S.myActive.some(j => j.status === 'started' || j.status === 'picked')) getDetector().catch(() => {});
   const dn = $('#dDone'); if (dn) dn.innerHTML = (S.myToday.length ? doneSummary() : '') + (S.myToday.length ? S.myToday.map(j => `<div class="card"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="badge b-delivered">ஒப்படைச்சது ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.type || '')} · ${esc(j.from)} → ${esc(j.to)}</div>
       <div style="margin-top:6px;font-size:14px;line-height:1.7">${proofLine(j)}</div>
       <div class="acts"><button class="btn sm ghost" data-myph="${j.id}">📷 Photos / கையெழுத்து பார்க்க</button></div><div class="photos" id="myph-${j.id}"></div>
       ${j.custPhone && j.rateKey ? `<div class="acts"><a class="btn sm wa" href="${waLink(j.custPhone, rateMsg(j))}" target="_blank" rel="noopener">⭐ Customer-க்கு rating link அனுப்பு</a></div>` : ''}</div>`).join('') : '<p class="muted" style="margin:0 2px">இன்னும் இல்ல.</p>');
   if (dn) dn.querySelectorAll('[data-myph]').forEach(b => b.onclick = () => showMyPhotos(b.dataset.myph, b)); }
+function renderMyJobsEasy(el, onDuty){
+  const ok = x => onDuty || x.allowDirect, j = S.myActive.find(x => ok(x) && x.status !== 'assigned') || S.myActive.find(ok);
+  const doneN = S.myToday.length, more = S.myActive.length - (j ? 1 : 0);
+  const outBtn = onDuty && !S.myActive.some(x => x.status !== 'assigned') ? `<div class="ez"><div id="outMsg"></div>${sayBtn('checkout')}<button class="ezbtn red" id="outBtn">🏠 இன்னைக்கு வேலை முடிஞ்சது</button></div>` : '';
+  const footer = `<div class="ez-s">இன்னைக்கு முடிஞ்சது: <b>${doneN}</b> வண்டி${more > 0 ? ` · இன்னும் <b>${more}</b> வேலை இருக்கு` : ''}</div>`;
+  if (!j) { el.innerHTML = (onDuty ? `<div class="ez"><div class="big-ico">⏳</div><div class="ez-t">இப்போ வேலை இல்ல</div><div class="ez-s">வேலை வந்ததும் இங்க தானா தெரியும்</div>${sayBtn('wait')}</div>` : '') + footer + outBtn;
+    if (onDuty) autoSay('wait'); bindEasyOut(); return; }
+  const stepN = { assigned:0, started:1, picked:2 }[j.status] || 0;
+  const dots = `<div class="ezdots">${['கிளம்பு','எடு','கொடு'].map((t, i) => `<span class="${i <= stepN ? 'on' : ''}">${i + 1}. ${t}</span>`).join('')}</div>`;
+  const tel = j.custPhone ? `<a href="tel:${esc(j.custPhone)}">📞 Customer</a>` : '<span></span>';
+  const way = j.status === 'picked' ? navLink(j.to, j.dropLL) : navLink(j.from, j.pickupLL);
+  let body = '', key = '';
+  if (j.status === 'assigned') { key = 'start';
+    body = `${sayBtn('start')}<div id="m-${j.id}"></div><button class="ezbtn blue" data-act="started" data-id="${j.id}">${onDuty ? '🚗 கிளம்புறேன்' : '🏠 வீட்டிலிருந்து கிளம்புறேன்'}</button>`; }
+  else { const step = j.status === 'started' ? 'pickup' : 'drop', n = need(j, step); key = step;
+    if (n.name && S.rcv[j.id] === undefined) S.rcv[j.id] = n.cust ? (j.customer || '') : 'Showroom staff';
+    body = `${sayBtn(step)}${n.photos ? `<div class="ez-s" style="margin-top:10px">📷 4 பக்கமும் photo (ஒவ்வொரு கட்டத்தையும் தொடுங்க)</div>${sideSlots(j)}` : ''}
+      ${n.keys ? `<label class="ezkey"><input type="checkbox" data-id="${j.id}" data-c="Keys" ${(S.chk[j.id] || {}).Keys ? 'checked' : ''}> 🔑 சாவி ${step === 'pickup' ? 'வாங்கியாச்சு' : 'கொடுத்தாச்சு'}</label>` : ''}
+      ${n.name ? `<label for="rcv-${j.id}" style="font-size:18px;margin-top:12px;display:block">${n.cust ? '👤 Customer பெயர்' : '👤 வாங்கியவர்'}</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || '')}" style="font-size:20px">` : ''}
+      ${n.sign ? `<div class="ez-s" style="margin-top:12px">✍️ Customer-ஐ கீழே விரலால் கையெழுத்து போடச் சொல்லுங்க</div>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}" style="height:200px"></canvas>`}
+        <div class="ez2" style="grid-template-columns:1fr"><button type="button" data-act="sigclear" data-id="${j.id}">↺ கையெழுத்து அழி</button></div>` : ''}
+      <div id="m-${j.id}"></div>${step === 'pickup' ? `<button class="ezbtn purple" data-act="picked" data-id="${j.id}">✅ வண்டி எடுத்தாச்சு</button>` : `<button class="ezbtn green" data-act="delivered" data-id="${j.id}">✅ கொடுத்தாச்சு</button>`}`; }
+  el.innerHTML = `<div class="ez">${dots}<div class="vno">${esc(j.vehicleNo)}</div><div class="ez-s" style="margin:0">${esc(j.model || '')}</div>
+    <div class="place"><b>📍 எடுக்க:</b> ${esc(j.from)}</div><div class="place"><b>🏁 கொடுக்க:</b> ${esc(j.to)}</div>
+    <div class="ez2">${tel}<a href="${way}" target="_blank" rel="noopener">🗺️ வழி</a></div>${body}</div>` + footer + outBtn;
+  el.querySelectorAll('canvas.sig').forEach(initSig); autoSay(key + ':' + j.id); bindEasyOut();
+  if (key) { S.saidKey = key + ':' + j.id; } }
+function bindEasyOut(){ const b = $('#outBtn'); if (b) b.onclick = () => { if (confirm('இன்னைக்கு வேலை முடிஞ்சதா? (Check out)')) checkOut(); }; }
 // what proof this job has: photos at pickup / drop and customer signature
 function proofOf(j){ const np = need(j, 'pickup'), nd = need(j, 'drop'), cnt = a => (a && a.of) || 4;
   return { pPh: np.photos ? (j.manualPick && !j.aiPick ? 0 : cnt(j.aiPick)) : null, dPh: nd.photos ? (j.manualDrop && !j.aiDrop ? 0 : cnt(j.aiDrop)) : null,
@@ -1224,13 +1336,13 @@ function driverChange(e){ const t = e.target, id = t.dataset.id; if (!id) return
     const side = t.dataset.side, fs = S.files[id] ||= {}; if (fs[side]) URL.revokeObjectURL(fs[side].url);
     const entry = fs[side] = { file:f, url:URL.createObjectURL(f), takenAt:new Date(f.lastModified || Date.now()), ai:'checking' }; renderMyJobs();
     const j = S.myActive.find(x => x.id === id);
-    vehicleCheck(f).then(r => { if (fs[side] !== entry) return; const key = id + side;
+    (aiOff() ? Promise.resolve({ ran:false }) : vehicleCheck(f)).then(r => { if (fs[side] !== entry) return; const key = id + side;
       if (r.ran && !r.ok) { AI.fails[key] = (AI.fails[key] || 0) + 1;
         if (AI.fails[key] < 2) { URL.revokeObjectURL(entry.url); delete fs[side]; renderMyJobs(); const m2 = document.getElementById('m-'+id);
           if (m2) m2.innerHTML = `<div class="err">🤖 ${TA_SIDE[side]} photo-ல வண்டி தெரியல. வண்டி முழுசா தெரியுற மாதிரி மறுபடி எடுங்க.</div>`; return; }
         entry.ai = 'no'; } else entry.ai = r.ran ? 'yes' : 'skip';
       renderMyJobs();
-      if ((side === 'front' || side === 'back') && entry.ai !== 'no' && j) { entry.plate = { pending:true }; readPlate(f, j.vehicleNo).then(p => { if (fs[side] === entry) { entry.plate = p; renderMyJobs(); } }); } }); }
+      if (!aiOff() && (side === 'front' || side === 'back') && entry.ai !== 'no' && j) { entry.plate = { pending:true }; readPlate(f, j.vehicleNo).then(p => { if (fs[side] === entry) { entry.plate = p; renderMyJobs(); } }); } }); }
   if (t.dataset.c) { (S.chk[id] ||= {})[t.dataset.c] = t.checked; } }
 async function driverClick(e){ const b = e.target.closest('button[data-act]'); if (!b) return;
   const j = S.myActive.find(x => x.id === b.dataset.id); if (!j) return; const act = b.dataset.act, msg = document.getElementById('m-'+j.id);
