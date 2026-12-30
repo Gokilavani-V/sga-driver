@@ -494,7 +494,7 @@ function jobCard(j, mode){
    ${mode !== 'driver' ? `<div><b>Driver:</b> ${j.driverId ? esc(j.driverName) + (drv && mode === 'branch' ? ` · <a href="tel:${esc(drv.phone)}">${esc(drv.phone)}</a>` : '') : '<span class="muted">Not assigned yet</span>'}</div>` : ''}
    ${j.pickKm != null ? `<div class="muted">Car KM: ${esc(j.pickKm)}${j.dropKm != null ? ` → ${esc(j.dropKm)} (${j.dropKm - j.pickKm} km)` : ''}</div>` : ''}
    ${j.status !== 'requested' && j.status !== 'cancelled' ? `<ul class="steps">${steps.map(([t, ts, loc], i) => `<li class="${i <= doneIdx ? 'done' : ''}">${t}${ts ? ' – ' + fmtDT(ts) : ''}${loc && loc.lat && mode === 'admin' ? ` · <a href="${mapLink(loc)}" target="_blank" rel="noopener">map</a>` : ''}</li>`).join('')}</ul>` : ''}
-   ${j.handedBy ? `<div style="font-size:14px;margin-top:4px">Handed over by <b>${esc(j.handedBy)}</b> (customer signed at pickup)</div>` : ''}
+   ${j.handedBy ? `<div style="font-size:14px;margin-top:4px">Handed over by <b>${esc(j.handedBy)}</b> ${j.pickSign ? ' (customer signed at pickup)' : ''}</div>` : ''}
    ${j.status === 'delivered' && (j.receivedBy || ratingOf(j)) ? `<div style="margin-top:6px;font-size:14px">Received by <b>${esc(j.receivedBy||'')}</b> ${ratingOf(j) ? `· Customer rating <span class="starline">${stars(ratingOf(j))}</span>` : (mode === 'admin' && j.rateKey ? '<span class="muted">· rating not given yet</span>' : '')}${commentOf(j) ? `<br><span class="muted">"${esc(commentOf(j))}"</span>` : ''}</div>` : ''}
    ${chk.length ? `<div class="muted">Handed over: ${chk.map(esc).join(', ')}</div>` : ''}
    ${mode === 'admin' ? aiLine(j.aiPick, 'pickup') + aiLine(j.aiDrop, 'drop') : ''}
@@ -1236,7 +1236,7 @@ function stepBlock(j, step){ const n = need(j, step), ck = S.chk[j.id] || {}, he
     <div class="box"><label for="km-${j.id}">வண்டி KM (இருந்தா போடுங்க)</label><input id="km-${j.id}" data-id="${j.id}" data-f="km" type="number" inputmode="numeric" value="${esc(S.kms[j.id]||'')}" placeholder="${step === 'drop' && j.pickKm != null ? 'Pickup-ல ' + esc(j.pickKm) : ''}"></div>
     ${n.keys ? `<div class="box"><b>${step === 'pickup' ? 'Customer-கிட்ட வாங்கினதை tick பண்ணுங்க' : 'ஒப்படைச்சதை tick பண்ணுங்க'}</b><div class="chk">${CHECK.map(c => `<label><input type="checkbox" data-id="${j.id}" data-c="${esc(c)}" ${ck[c] ? 'checked' : ''}> ${esc(TA_CHECK[c] || c)}${c === 'Keys' ? ' *' : ''}</label>`).join('')}</div></div>` : ''}
     ${n.name ? `<div class="box"><label for="rcv-${j.id}">${n.name}</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || (n.cust ? j.customer || '' : ''))}">
-      ${n.sign ? `<label>Customer கையெழுத்து * (விரலால் கீழே போடச் சொல்லுங்க)</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
+      ${n.sign ? `<label>Customer கையெழுத்து (விருப்பம் – customer போடலன்னா பரவாயில்ல)</label>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}"></canvas>`}
       <div class="acts"><button class="btn sm ghost" data-act="sigclear" data-id="${j.id}">கையெழுத்து அழி</button></div>` : ''}</div>` : ''}`; }
 function sideSlots(j){ const fs = S.files[j.id] || {};
   return `<div class="sides">${SIDES.map(([k,t]) => { const f = fs[k];
@@ -1283,7 +1283,7 @@ function renderMyJobsEasy(el, onDuty){
     body = `${sayBtn(step)}${n.photos ? `<div class="ez-s" style="margin-top:10px">📷 4 பக்கமும் photo (ஒவ்வொரு கட்டத்தையும் தொடுங்க)</div>${sideSlots(j)}` : ''}
       ${n.keys ? `<label class="ezkey"><input type="checkbox" data-id="${j.id}" data-c="Keys" ${(S.chk[j.id] || {}).Keys ? 'checked' : ''}> 🔑 சாவி ${step === 'pickup' ? 'வாங்கியாச்சு' : 'கொடுத்தாச்சு'}</label>` : ''}
       ${n.name ? `<label for="rcv-${j.id}" style="font-size:18px;margin-top:12px;display:block">${n.cust ? '👤 Customer பெயர்' : '👤 வாங்கியவர்'}</label><input id="rcv-${j.id}" data-id="${j.id}" data-f="rcv" value="${esc(S.rcv[j.id] || '')}" style="font-size:20px">` : ''}
-      ${n.sign ? `<div class="ez-s" style="margin-top:12px">✍️ Customer-ஐ கீழே விரலால் கையெழுத்து போடச் சொல்லுங்க</div>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}" style="height:200px"></canvas>`}
+      ${n.sign ? `<div class="ez-s" style="margin-top:12px">✍️ Customer கையெழுத்து (போடலன்னா பரவாயில்ல)</div>${S.sig[j.id] ? `<img class="sigimg" src="${S.sig[j.id]}" alt="Signature">` : `<canvas class="sig" data-id="${j.id}" style="height:200px"></canvas>`}
         <div class="ez2" style="grid-template-columns:1fr"><button type="button" data-act="sigclear" data-id="${j.id}">↺ கையெழுத்து அழி</button></div>` : ''}
       <div id="m-${j.id}"></div>${step === 'pickup' ? `<button class="ezbtn purple" data-act="picked" data-id="${j.id}">✅ வண்டி எடுத்தாச்சு</button>` : `<button class="ezbtn green" data-act="delivered" data-id="${j.id}">✅ கொடுத்தாச்சு</button>`}`; }
   el.innerHTML = `<div class="ez">${dots}<div class="vno">${esc(j.vehicleNo)}</div><div class="ez-s" style="margin:0">${esc(j.model || '')}</div>
@@ -1337,10 +1337,10 @@ const fmtClock = t => new Date(t).toLocaleTimeString('en-IN', { hour:'2-digit', 
 // what proof this job has: photos at pickup / drop and customer signature
 function proofOf(j){ const np = need(j, 'pickup'), nd = need(j, 'drop'), cnt = a => (a && a.of) || 4;
   return { pPh: np.photos ? (j.manualPick && !j.aiPick ? 0 : cnt(j.aiPick)) : null, dPh: nd.photos ? (j.manualDrop && !j.aiDrop ? 0 : cnt(j.aiDrop)) : null,
-    pSg: np.sign ? !!j.pickSign : null, dSg: nd.sign ? !!(j.signature && !j.manualDrop) : null, man: !!(j.manualPick || j.manualDrop) }; }
+    pSg: np.sign ? !!j.pickSign : null, dSg: nd.sign ? (j.dropSign !== undefined ? !!j.dropSign : !!(j.signature && !j.manualDrop)) : null, man: !!(j.manualPick || j.manualDrop) }; }
 function proofLine(j){ const p = proofOf(j), t = (v, ok) => v === null ? '' : ok ? '✅' : '❌';
-  return [p.pPh !== null ? `${t(p.pPh, p.pPh > 0)} Pickup photo ${p.pPh}` : '', p.pSg !== null ? `${t(p.pSg, p.pSg)} Pickup customer கையெழுத்து` : '',
-    p.dPh !== null ? `${t(p.dPh, p.dPh > 0)} Drop photo ${p.dPh}` : '', p.dSg !== null ? `${t(p.dSg, p.dSg)} Drop customer கையெழுத்து` : '',
+  return [p.pPh !== null ? `${t(p.pPh, p.pPh > 0)} Pickup photo ${p.pPh}` : '', p.pSg !== null ? (p.pSg ? '✅ Pickup customer கையெழுத்து' : '➖ Pickup கையெழுத்து இல்ல') : '',
+    p.dPh !== null ? `${t(p.dPh, p.dPh > 0)} Drop photo ${p.dPh}` : '', p.dSg !== null ? (p.dSg ? '✅ Drop customer கையெழுத்து' : '➖ Drop கையெழுத்து இல்ல') : '',
     j.receivedBy ? `👤 வாங்கியவர்: <b>${esc(j.receivedBy)}</b>` : '', p.man ? '<span style="color:#b06000">✋ Admin manual-ஆ முடிச்சது</span>' : ''].filter(Boolean).join('<br>'); }
 function doneSummary(){ let pickN = 0, dropN = 0, sig = 0, ph = 0;
   S.myToday.forEach(j => { const p = proofOf(j); if (j.pickedAt) pickN++; dropN++; ph += (p.pPh || 0) + (p.dPh || 0); sig += (p.pSg ? 1 : 0) + (p.dSg ? 1 : 0); });
@@ -1351,7 +1351,7 @@ async function loadMonthRep(){ const el = $('#mRep'); if (!el) return; const mon
     const js = S.myAllJobs.filter(j => j.status === 'delivered' && String(j.day || '').startsWith(mon)).sort((a,b) => (toDate(b.deliveredAt)||0) - (toDate(a.deliveredAt)||0));
     if (!js.length) { el.innerHTML = '<p class="muted">இந்த மாதம் முடிஞ்ச வேலை இல்ல.</p>'; return; }
     let ph = 0, sig = 0, miss = 0, pick = 0; js.forEach(j => { const p = proofOf(j); if (j.pickedAt) pick++; ph += (p.pPh || 0) + (p.dPh || 0); sig += (p.pSg ? 1 : 0) + (p.dSg ? 1 : 0);
-      if (p.pPh === 0 || p.dPh === 0 || p.pSg === false || p.dSg === false) miss++; });
+      if (p.pPh === 0 || p.dPh === 0) miss++; });
     const days = new Set(js.map(j => j.day)).size;
     el.innerHTML = `<div class="chips"><div class="chip"><b>${js.length}</b>வேலை</div><div class="chip"><b>${days}</b>நாள்</div><div class="chip"><b>${pick}</b>Pickup</div><div class="chip"><b>${js.length}</b>Drop</div><div class="chip"><b>${ph}</b>Photos</div><div class="chip"><b>${sig}</b>கையெழுத்து</div><div class="chip ${miss ? 'alert' : ''}"><b>${miss}</b>குறை உள்ளது</div></div>` +
       js.map(j => `<div class="card" style="margin-top:8px"><div class="row"><b>${esc(j.vehicleNo)}</b><span class="muted">${esc(j.day)} · ${fmtTime(j.deliveredAt)}</span></div><div class="muted">${esc(j.type || '')} · ${esc(j.from)} → ${esc(j.to)}</div>
@@ -1398,7 +1398,6 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
   if (nd && nd.photos) SIDES.forEach(([k]) => { if (!fs[k]) missing.push(TA_SIDE[k] + ' photo'); });
   if (nd && nd.keys && !(S.chk[j.id] || {}).Keys) missing.push('சாவி tick');
   if (nd && nd.name && !(S.rcv[j.id] || (nd.cust ? j.customer : '') || '').trim()) missing.push(step === 'pickup' ? 'கொடுத்தவர் பெயர்' : 'வாங்கியவர் பெயர்');
-  if (nd && nd.sign && !S.sig[j.id]) missing.push('கையெழுத்து');
   if (act !== 'started' && SIDES.some(([k]) => fs[k] && fs[k].ai === 'checking')) { if (msg) msg.innerHTML = '<div class="warn">🤖 AI photo check நடக்குது… 2 second காத்திருந்து மறுபடி அழுத்துங்க.</div>'; return; }
   if (missing.length) { if (msg) msg.innerHTML = `<div class="err">இது இன்னும் வேணும்: ${esc(missing.join(', '))}</div>`; return; }
   busy(b, true, 'Location எடுக்குது…');
@@ -1429,15 +1428,15 @@ async function driverClick(e){ const b = e.target.closest('button[data-act]'); i
         const stamp = [`${j.vehicleNo} · ${pre === 'pickup' ? 'PICKUP' : 'DROP'} · ${side}`, `${fs[k].takenAt.toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})} · ${S.me.name}`, pos ? `GPS ${pos.lat}, ${pos.lng}` : 'GPS: not available'];
         const data = await compress(fs[k].file, 800, 0.55, stamp);
         await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step:`${pre}-${k}`, data, at:serverTimestamp(), loc:pos }); }
-      if (nd.sign) { b.textContent = 'கையெழுத்து அனுப்புது…';
+      if (nd.sign && S.sig[j.id]) { b.textContent = 'கையெழுத்து அனுப்புது…';
         await addDoc(collection(db,'photos'), { jobId:j.id, driverId:S.me.id, step: pre === 'pickup' ? 'signature-pickup' : 'signature', data:S.sig[j.id], at:serverTimestamp(), loc:pos }); }
       const kmv = S.kms[j.id] !== undefined && S.kms[j.id] !== '' ? Number(S.kms[j.id]) : null;
       const who = nd.name ? (S.rcv[j.id] || (nd.cust ? j.customer : '') || '').trim() : '';
       if (act === 'picked') { Object.assign(upd, { pickedAt:serverTimestamp(), pickLoc:pos, pickPhoto:true });
         if (have.length) upd.aiPick = aiSummary(fs, have); if (kmv != null) upd.pickKm = kmv;
-        if (nd.cust) Object.assign(upd, { handedBy:who, pickSign:true, pickChecklist:S.chk[j.id] || {} }); }
+        if (nd.cust) Object.assign(upd, { handedBy:who, pickSign:!!S.sig[j.id], pickChecklist:S.chk[j.id] || {} }); }
       else { if (kmv != null && j.pickKm != null && kmv < j.pickKm) throw new Error('Drop KM, pickup KM (' + j.pickKm + ')-ஐ விட குறைவா இருக்கக்கூடாது.');
-        Object.assign(upd, { deliveredAt:serverTimestamp(), dropLoc:pos, dropPhoto:true, signature:true, receivedBy:who, rateKey: rndKey() });
+        Object.assign(upd, { deliveredAt:serverTimestamp(), dropLoc:pos, dropPhoto:true, signature:true, dropSign:!!(nd.sign && S.sig[j.id]), receivedBy:who, rateKey: rndKey() });
         if (nd.keys) upd.checklist = S.chk[j.id] || {}; if (have.length) upd.aiDrop = aiSummary(fs, have); if (kmv != null) upd.dropKm = kmv; } }
     await updateDoc(doc(db,'jobs',j.id), upd);
     Object.values(fs).forEach(f => URL.revokeObjectURL(f.url)); delete S.files[j.id]; delete S.kms[j.id];
