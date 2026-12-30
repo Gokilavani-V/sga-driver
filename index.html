@@ -530,6 +530,7 @@ function startAdmin(){
      <div class="acts" style="margin:0 0 12px"><button class="btn wa" id="waRep">📤 Send today's report on WhatsApp</button><span id="tgState" class="muted"></span></div>
      <div id="map"></div>
      <div class="warn" style="margin-bottom:12px">Map shows each driver's last location from the app (check-in, job steps, or while the app is open). <b>Orange</b> = same place for ${IDLE_MIN}+ min while the app was open. When the phone is locked the app stops sending location (normal) – for non-stop live tracking use Google Maps location sharing. Delays are still caught from the job step times.</div>
+     <div id="routeBox"></div>
      <div id="liveList"></div>
    </section>
    <section class="tab" id="t-jobs">
@@ -719,7 +720,7 @@ const COLORS = { onjob:'#1a73e8', free:'#0f9d58', out:'#5f6368', off:'#80868b' }
 function idleOf(d){ const a = S.att[d.id], l = d.lastLoc; if (!a || a.status !== 'in' || !l || !l.lat) return null;
   const at = toDate(l.at), since = toDate(l.since);
   const old = at ? mins(Date.now() - at.getTime()) : 999;
-  if (l.src === 'apk' && old >= APP_CLOSED_MIN) return { kind:'stale', m:old };
+  if (l.src === 'apk' && !l.svc && old >= APP_CLOSED_MIN) return { kind:'stale', m:old };
   if (l.src === 'apk' && old > LOC_EVERY_MIN * 3 + 2) return null;
   if (l.src === 'apk') { const still = since ? mins(Date.now() - since.getTime()) : 0; return still >= IDLE_MIN ? { kind:'still', m:still, since } : null; }
   const stale = at ? mins(Date.now() - at.getTime()) : 0;
@@ -752,15 +753,17 @@ function renderLive(){
       ${a ? `<div class="muted" style="margin-top:6px">In ${fmtTime(a.inAt)} at <b>${esc(a.inPlace || 'unknown place')}</b>${a.direct ? ' <span class="badge b-direct">Direct start</span>' : ''}${a.status==='out' ? ` · Out ${fmtTime(a.outAt)} ${a.outAway ? `<span class="red-txt">away from office (${kmTxt(a.outDist)})</span>` : 'at ' + esc(a.outPlace || '')}` : ''}</div>` : ''}
       ${j ? `<div style="margin-top:6px">${isLate(j) ? '<span class="badge b-late">LATE</span> ' : ''}<span class="badge b-${j.status}">${STEP[j.status]}</span> <b>${esc(j.vehicleNo)}</b> ${esc(j.model||'')}<br><span class="muted">${esc(j.from)} → ${esc(j.to)}</span></div>
         ${j.status === 'started' ? legTxt(leg(j,'pickup'), (j.allowDirect ? 'Home' : 'Start') + ' → pickup') : j.status === 'picked' ? legTxt(leg(j,'drop'), 'Pickup → drop') : ''}` : ''}
-      ${l && st.k !== 'off' && st.k !== 'out' && toDate(l.at) && mins(Date.now() - toDate(l.at).getTime()) > LOC_EVERY_MIN * 3 + 2 ? `<div class="warn" style="margin-top:8px;background:#f1f3f4;border-color:#9aa0a6;color:#3c4043">📵 Location not coming for <b>${ago(l.at)}</b>. Map shows the <b>old place</b>. Ask driver to open the SGA Driver app (APK) and keep location "Allow all the time".</div>` : ''}
+      ${l && st.k !== 'off' && st.k !== 'out' && toDate(l.at) && mins(Date.now() - toDate(l.at).getTime()) > LOC_EVERY_MIN * 3 + 2 ? `<div class="warn" style="margin-top:8px;background:#f1f3f4;border-color:#9aa0a6;color:#3c4043">📵 Last location <b>${ago(l.at)}</b>${l.seen ? ` (sent ${ago(l.seen)})` : ''}. Map shows that place. ${l.svc ? 'Driver’s mobile data is probably OFF – the full route comes when net is ON (📜 Route).' : 'Ask driver to open the SGA Driver app (APK).'}</div>` : ''}
+      ${l && l.gpsOff ? `<div class="err" style="margin-top:8px">📍 Driver switched phone Location (GPS) OFF at <b>${fmtTime(l.offAt)}</b>.</div>` : ''}
       ${l && l.ph && (!l.ph.bg || !l.ph.bat || !l.ph.gps) ? `<div class="muted" style="margin-top:6px;color:var(--red)">📱 Phone setup pending: ${[!l.ph.gps && 'GPS off', !l.ph.bg && 'location not "all the time"', !l.ph.bat && 'battery saver on'].filter(Boolean).join(', ')}</div>` : ''}
       ${st.k === 'off' ? '<div class="muted" style="margin-top:6px">🚫 Not checked in today – no live location (map pin hidden). Location starts only after <b>Check in</b>.</div>' : ''}
       <div class="loc-line">${l ? `📍 ${l.src === 'apk' ? (l.svc ? '<b style="color:var(--green)">Live (APK service ✓)</b> · last update' : '<b style="color:var(--green)">Live (APK app)</b> · last update') : '<b style="color:var(--red)">🌐 Browser, not APK</b>' + (l.app ? ` <span class="muted" style="font-size:11px">[cap:${l.app.cap ? 'Y' : 'N'} native:${l.app.native ? 'Y' : 'N'} bg:${l.app.bg ? 'Y' : 'N'} reg:${l.app.reg ? 'Y' : 'N'} ${esc(l.app.plugins || '')} · ${esc(l.app.ua || '')}]</span>` : '') + ' · last location'}: <b>${ago(l.at)}</b>` : '<span class="muted">No location yet</span>'}</div>
       ${idle ? `<div class="warn" style="margin-top:8px">⚠️ ${idle.kind === 'still' ? `At the same place for <b>${dur(idle.m)}</b> (since ${fmtTime(idle.since)})` : `No location for <b>${dur(idle.m)}</b> – driver closed the app (swiped from recent apps) or internet off. Call the driver.`}</div>` : ''}
       <div class="acts">${l ? `<button class="btn sm ghost" data-focus="${d.id}">🔍 Show on map</button>` : ''}${l ? `<a class="btn sm ghost" href="${mapLink(l)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}
         ${d.gmapsLink ? `<a class="btn sm blue" href="${esc(d.gmapsLink)}" target="_blank" rel="noopener">Live map</a>` : ''}
-        <a class="btn sm ghost" href="tel:${esc(d.phone)}">Call</a></div></div>`; }).join('')
+        <a class="btn sm ghost" href="tel:${esc(d.phone)}">Call</a><button class="btn sm ghost" data-route="${d.id}">📜 Route</button></div></div>`; }).join('')
     : '<div class="card muted">No drivers yet. Add them in the Users tab.</div>';
+  $('#liveList').querySelectorAll('[data-route]').forEach(b => b.onclick = () => openRoute(b.dataset.route));
   $('#liveList').querySelectorAll('[data-focus]').forEach(b => b.onclick = () => { const m = S.markers[b.dataset.focus]; if (!m || !S.map) return;
     $('#map').scrollIntoView({behavior:'smooth', block:'center'}); S.map.flyTo(m.getLatLng(), 17, {duration:0.8}); m.openPopup(); });
   if (!S.map) return;
@@ -1289,6 +1292,48 @@ function renderMyJobsEasy(el, onDuty){
   el.querySelectorAll('canvas.sig').forEach(initSig); autoSay(key + ':' + j.id); bindEasyOut();
   if (key) { S.saidKey = key + ':' + j.id; } }
 function bindEasyOut(){ const b = $('#outBtn'); if (b) b.onclick = () => { if (confirm('இன்னைக்கு வேலை முடிஞ்சதா? (Check out)')) checkOut(); }; }
+/* ---------- Route history (points saved on the phone, sent when net is ON) ---------- */
+async function openRoute(uid, day){ const box = $('#routeBox'), d = S.users.find(u => u.id === uid); if (!box || !d) return;
+  day = day || today(); S.routeFor = uid;
+  box.innerHTML = `<div class="card"><div class="row"><b>📜 Route – ${esc(d.name)}</b><button class="btn sm ghost" id="rtClose">Close</button></div>
+    <div class="row" style="margin-top:8px;gap:8px;justify-content:flex-start"><input type="date" id="rtDay" value="${day}" max="${today()}" style="max-width:190px"><span class="muted" id="rtInfo">Loading…</span></div>
+    <div id="rtMap" style="height:360px;border-radius:14px;margin-top:10px"></div><div id="rtList" style="margin-top:10px"></div></div>`;
+  box.scrollIntoView({behavior:'smooth', block:'start'});
+  $('#rtClose').onclick = () => { if (S.rtMap) { S.rtMap.remove(); S.rtMap = null; } box.innerHTML = ''; };
+  $('#rtDay').onchange = e => openRoute(uid, e.target.value);
+  let pts = [];
+  try { const snap = await getDocs(query(collection(db,'trk'), where('uid','==',uid), where('day','==',day)));
+    snap.docs.forEach(x => (x.data().pts || []).forEach(p => pts.push({ t:Number(p.t), lat:p.lat, lng:p.lng, acc:p.acc, off:!!p.off })));
+  } catch(err) { $('#rtInfo').innerHTML = `<span class="err">${esc(friendly(err))}</span>`; return; }
+  pts.sort((a,b) => a.t - b.t); pts = pts.filter((p, i) => !i || p.t !== pts[i-1].t);
+  const evs = S.jobs.filter(j => j.driverId === uid).flatMap(j => [['startedAt','🚗 Started', j.from], ['pickedAt','📦 Picked', j.from], ['deliveredAt','✅ Delivered', j.to]]
+    .map(([f, t, at]) => toDate(j[f]) ? { t:toDate(j[f]).getTime(), txt:`${t} ${esc(j.vehicleNo)} – ${esc(at || '')}` } : null).filter(Boolean))
+    .filter(e => ymd(new Date(e.t)) === day);
+  const real = pts.filter(p => !p.off && p.lat != null);
+  if (!real.length) { $('#rtInfo').textContent = 'No route saved for this day yet (driver net may still be OFF).'; $('#rtList').innerHTML = evs.length ? evs.map(e => `<div class="muted">${fmtClock(e.t)} · ${e.txt}</div>`).join('') : ''; return; }
+  // stops: points within 150 m for 10+ min
+  const rows = [], placeName = p => { let best = null; (S.places || []).forEach(pl => { if (pl.lat == null) return; const dd = distM(p, pl); if (dd < 500 && (!best || dd < best.d)) best = { n:pl.name, d:dd }; }); return best ? best.n : null; };
+  let i = 0, km = 0;
+  for (let k = 1; k < real.length; k++) { const dd = distM(real[k-1], real[k]); if (dd > 30 && dd < 50000) km += dd / 1000; }
+  while (i < real.length) { let j = i; while (j + 1 < real.length && distM(real[i], real[j+1]) <= Math.max(150, real[j+1].acc || 0)) j++;
+    const m = (real[j].t - real[i].t) / 60000; if (m >= 10) rows.push({ t:real[i].t, end:real[j].t, kind:'stop', m, p:real[i] }); i = j + 1; }
+  for (let k = 1; k < pts.length; k++) { const gap = (pts[k].t - pts[k-1].t) / 60000; if (gap >= 20) rows.push({ t:pts[k-1].t, end:pts[k].t, kind:'gap', m:gap }); }
+  pts.forEach((p, k) => { if (p.off && (!k || !pts[k-1].off)) { let e = k; while (e + 1 < pts.length && pts[e+1].off) e++; rows.push({ t:p.t, end:pts[e].t, kind:'off', m:(pts[e].t - p.t) / 60000 }); } });
+  evs.forEach(e => rows.push({ t:e.t, kind:'ev', txt:e.txt }));
+  rows.sort((a,b) => a.t - b.t);
+  $('#rtInfo').textContent = `${fmtClock(real[0].t)} – ${fmtClock(real[real.length-1].t)} · ${real.length} points · ~${km.toFixed(1)} km`;
+  $('#rtList').innerHTML = rows.map(r => r.kind === 'stop' ? `<div class="box" style="margin-top:6px;${r.m >= IDLE_MIN ? 'border-color:#e8710a;background:#fff4e5' : ''}">${r.m >= IDLE_MIN ? '⚠️' : '⏸️'} <b>${fmtClock(r.t)}–${fmtClock(r.end)}</b> · same place <b>${dur(Math.round(r.m))}</b> · ${esc(placeName(r.p) || '')} <a href="https://www.google.com/maps?q=${r.p.lat},${r.p.lng}" target="_blank" rel="noopener">map</a></div>`
+    : r.kind === 'gap' ? `<div class="muted" style="margin-top:6px">⬜ ${fmtClock(r.t)}–${fmtClock(r.end)} · no data ${dur(Math.round(r.m))} (phone off / app closed)</div>`
+    : r.kind === 'off' ? `<div class="err" style="margin-top:6px">📍 ${fmtClock(r.t)}–${fmtClock(r.end)} · driver turned GPS OFF</div>`
+    : `<div style="margin-top:6px">${fmtClock(r.t)} · ${r.txt}</div>`).join('') || '<div class="muted">No long stops.</div>';
+  if (S.rtMap) { S.rtMap.remove(); S.rtMap = null; }
+  S.rtMap = L.map('rtMap', { zoomSnap:0.25 }); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' }).addTo(S.rtMap);
+  const ll = real.map(p => [p.lat, p.lng]); L.polyline(ll, { color:'#1a73e8', weight:4, opacity:.8 }).addTo(S.rtMap);
+  L.circleMarker(ll[0], { radius:8, color:'#0f9d58', fillOpacity:1 }).addTo(S.rtMap).bindPopup('Start ' + fmtClock(real[0].t));
+  L.circleMarker(ll[ll.length-1], { radius:8, color:'#d93025', fillOpacity:1 }).addTo(S.rtMap).bindPopup('Last ' + fmtClock(real[real.length-1].t));
+  rows.filter(r => r.kind === 'stop').forEach(r => L.circleMarker([r.p.lat, r.p.lng], { radius:7, color: r.m >= IDLE_MIN ? '#e8710a' : '#5f6368', fillOpacity:.7 }).addTo(S.rtMap).bindPopup(`${fmtClock(r.t)}–${fmtClock(r.end)} · ${dur(Math.round(r.m))}`));
+  S.rtMap.fitBounds(L.latLngBounds(ll).pad(0.15)); setTimeout(() => S.rtMap && S.rtMap.invalidateSize(), 300); }
+const fmtClock = t => new Date(t).toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
 // what proof this job has: photos at pickup / drop and customer signature
 function proofOf(j){ const np = need(j, 'pickup'), nd = need(j, 'drop'), cnt = a => (a && a.of) || 4;
   return { pPh: np.photos ? (j.manualPick && !j.aiPick ? 0 : cnt(j.aiPick)) : null, dPh: nd.photos ? (j.manualDrop && !j.aiDrop ? 0 : cnt(j.aiDrop)) : null,
